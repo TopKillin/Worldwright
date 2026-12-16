@@ -40,7 +40,7 @@ class ConflictsTest {
             long start = level.getGameTime();
 
             Anchor fort = Conflicts.found(level, new BlockPos(20000, 64, 20000), "Fort Ashfall", ashen, AnchorTier.FORTRESS, false, Chronicle.COMMAND);
-            assertEquals(Conflicts.FOUND_STRENGTH, fort.strength());
+            assertEquals(ConflictRules.DEFAULTS.foundStrength(), fort.strength());
             assertEquals(AnchorState.ACTIVE, fort.state());
             data.setStrength(fort, 80);
 
@@ -76,6 +76,8 @@ class ConflictsTest {
             assertFalse(ashen.isFallen(), "back on its feet");
             assertThrows(Conflicts.ConflictException.class, () -> Conflicts.reclaim(level, fort, north, Chronicle.COMMAND),
                     "only ruins can be reclaimed");
+            assertThrows(Conflicts.ConflictException.class, () -> Conflicts.capture(level, fort, north, Chronicle.COMMAND),
+                    "a reclaimed ruin is safe from capture for the cooldown");
 
             assertEquals(List.of("found", "raid", "capture", "raze", "reclaim"),
                     types(level, entry -> "fort_ashfall".equals(Chronicle.string(entry, "anchor"))));
@@ -168,6 +170,20 @@ class ConflictsTest {
             for (int i = 0; i < 40; i++) Simulation.runPass(level);
             assertTrue(types(level, entry -> "pass_log".equals(Chronicle.string(entry, "faction"))).contains("cells_lost"));
 
+            Conflicts.remove(level, camp, Chronicle.COMMAND);
+            Territories.removeFaction(server, faction);
+        });
+    }
+
+    @Test
+    void aNewCampClaimsItsOwnCellOnTheFirstPass(MinecraftServer server) {
+        TestWorld.run(server, () -> {
+            ServerLevel level = server.overworld();
+            Faction faction = Territories.createFaction(server, "fresh_camp", "Fresh Camp", Chronicle.COMMAND);
+            TerritoryData data = TerritoryData.get(level);
+            Anchor camp = Conflicts.found(level, new BlockPos(-30000, 64, 30000), "Fresh Camp", faction, AnchorTier.CAMP, false, Chronicle.COMMAND);
+            Simulation.runPass(level);
+            assertEquals(faction.index(), data.cellAt(camp.pos()).controller());
             Conflicts.remove(level, camp, Chronicle.COMMAND);
             Territories.removeFaction(server, faction);
         });

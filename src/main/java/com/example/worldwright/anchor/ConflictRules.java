@@ -8,9 +8,11 @@ import com.example.worldwright.WorldwrightConfig;
  */
 public record ConflictRules(float raidStrengthLoss, long raidTicks, long captureGraceTicks, long captureCooldownTicks,
                             float reclaimStrength, long fallenTicks,
-                            int captureTicks, double captureRadius, boolean playersCanCapture) {
+                            int captureTicks, double captureRadius, boolean playersCanCapture,
+                            float foundStrength, boolean containerRaids, double raidRadius) {
     public static final long DAY = 24000;
-    public static final ConflictRules DEFAULTS = new ConflictRules(30, DAY, 3 * DAY, DAY, 10, 30 * DAY, 1200, 16, true);
+    public static final ConflictRules DEFAULTS = new ConflictRules(30, DAY, 3 * DAY, DAY, 10, 30 * DAY, 1200, 16, true,
+            30, true, 16);
 
     public static ConflictRules current() {
         if (!WorldwrightConfig.SPEC.isLoaded()) return DEFAULTS;
@@ -23,7 +25,10 @@ public record ConflictRules(float raidStrengthLoss, long raidTicks, long capture
                 days(WorldwrightConfig.FALLEN_DAYS.get()),
                 WorldwrightConfig.CAPTURE_SECONDS.get() * 20,
                 WorldwrightConfig.CAPTURE_RADIUS.get(),
-                WorldwrightConfig.PLAYERS_CAN_CAPTURE.get());
+                WorldwrightConfig.PLAYERS_CAN_CAPTURE.get(),
+                WorldwrightConfig.FOUND_STRENGTH.get().floatValue(),
+                WorldwrightConfig.CONTAINER_RAIDS.get(),
+                WorldwrightConfig.RAID_RADIUS.get());
     }
 
     private static long days(double days) {

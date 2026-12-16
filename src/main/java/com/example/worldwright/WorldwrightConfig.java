@@ -20,6 +20,9 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue CAPTURE_GRACE_DAYS;
     public static final ModConfigSpec.DoubleValue CAPTURE_COOLDOWN_DAYS;
     public static final ModConfigSpec.DoubleValue RECLAIM_STRENGTH;
+    public static final ModConfigSpec.DoubleValue FOUND_STRENGTH;
+    public static final ModConfigSpec.BooleanValue CONTAINER_RAIDS;
+    public static final ModConfigSpec.DoubleValue RAID_RADIUS;
     public static final ModConfigSpec.DoubleValue FALLEN_DAYS;
     public static final ModConfigSpec.IntValue CAPTURE_SECONDS;
     public static final ModConfigSpec.DoubleValue CAPTURE_RADIUS;
@@ -67,6 +70,9 @@ public final class WorldwrightConfig {
         CAPTURE_COOLDOWN_DAYS = builder
                 .comment("In-game days before the same anchor can be captured again.")
                 .defineInRange("capture_cooldown_days", 1.0, 0, 365);
+        FOUND_STRENGTH = builder
+                .comment("Strength a newly founded anchor starts with. 30 is enough to claim its own cell on the next pass.")
+                .defineInRange("found_strength", 30.0, 0, 100);
         RECLAIM_STRENGTH = builder
                 .comment("Strength a reclaimed ruin starts with.")
                 .defineInRange("reclaim_strength", 10.0, 0, 100);
@@ -82,6 +88,12 @@ public final class WorldwrightConfig {
         PLAYERS_CAN_CAPTURE = builder
                 .comment("Whether players can capture anchors by holding their area.")
                 .define("players_can_capture", true);
+        CONTAINER_RAIDS = builder
+                .comment("Whether an enemy of an anchor's owner raids it by taking items from a container near its core.")
+                .define("container_raids", true);
+        RAID_RADIUS = builder
+                .comment("Blocks around a core where taking items from a container raids it.")
+                .defineInRange("raid_radius", 16.0, 1, 128);
         builder.pop();
 
         builder.push("mobwright");

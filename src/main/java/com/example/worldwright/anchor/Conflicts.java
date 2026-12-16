@@ -24,9 +24,6 @@ public final class Conflicts {
         public ConflictException(String message) { super(message); }
     }
 
-    /** Strength a newly founded anchor starts with. */
-    public static final float FOUND_STRENGTH = 10;
-
     private Conflicts() {}
 
     /** A new active anchor with a little strength. Not allowed in a cell an enemy of the owner controls. */
@@ -37,7 +34,7 @@ public final class Conflicts {
         Faction controller = cell == null ? null : FactionRegistry.get(level.getServer()).byIndex(cell.controller());
         if (controller != null && controller != owner && controller.isEnemyOf(owner))
             throw new ConflictException("This land belongs to " + controller.name() + ", an enemy of " + owner.name());
-        Anchor anchor = data.addAnchor(pos, name, owner.id(), tier, FOUND_STRENGTH, hasCore);
+        Anchor anchor = data.addAnchor(pos, name, owner.id(), tier, ConflictRules.current().foundStrength(), hasCore);
         if (anchor == null) throw new ConflictException("There is already an anchor at this block");
         log(level, Chronicle.FOUND, anchor, owner.id(), null, cause);
         Territories.updateFallen(level.getServer(), owner.id(), cause);
@@ -88,7 +85,7 @@ public final class Conflicts {
         Territories.updateFallen(level.getServer(), previous, cause);
     }
 
-    /** A ruin gets a new owner and starts again from a little strength. */
+    /** A ruin gets a new owner and starts again from a little strength, safe from capture for the cooldown. */
     public static void reclaim(ServerLevel level, Anchor anchor, Faction by, String cause) throws ConflictException {
         if (anchor.state() != AnchorState.RUINED) throw new ConflictException(anchor.name() + " is not a ruin");
         ConflictRules rules = ConflictRules.current();
@@ -96,6 +93,8 @@ public final class Conflicts {
         data.setOwner(anchor, by.id());
         data.setStrength(anchor, rules.reclaimStrength());
         data.setState(anchor, AnchorState.CAPTURED, level.getGameTime() + rules.captureGraceTicks());
+        // Like a capture: the new owner gets time before anyone can take it from them.
+        data.setCooldownUntil(anchor, level.getGameTime() + rules.captureCooldownTicks());
         log(level, Chronicle.RECLAIM, anchor, by.id(), null, cause);
         Territories.updateFallen(level.getServer(), by.id(), cause);
     }

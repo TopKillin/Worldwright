@@ -18,6 +18,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
@@ -159,7 +161,7 @@ final class ConflictCommand {
             default -> Component.literal(type);
         };
         line.append(text.withStyle(ChatFormatting.WHITE));
-        String who = playerName(server, Chronicle.string(entry, "cause"));
+        String who = causeName(server, Chronicle.string(entry, "cause"));
         if (who != null) line.append(Component.literal(" (" + who + ")").withStyle(ChatFormatting.DARK_GRAY));
         return line;
     }
@@ -175,9 +177,27 @@ final class ConflictCommand {
         return faction != null ? faction.displayName() : Component.literal(id);
     }
 
+    /**
+     * Who or what did it, for people: a player's name, a mob's name ("npc:&lt;type&gt;#&lt;name&gt;", or the type's
+     * name for entries written before names were kept), or "spell &lt;name&gt;". Null for commands and the simulation.
+     */
     @Nullable
-    private static String playerName(MinecraftServer server, @Nullable String cause) {
-        if (cause == null || !cause.startsWith("player:")) return null;
+    static String causeName(MinecraftServer server, @Nullable String cause) {
+        if (cause == null) return null;
+        if (cause.startsWith("npc:")) {
+            String rest = cause.substring("npc:".length());
+            int hash = rest.indexOf('#');
+            if (hash >= 0) return rest.substring(hash + 1);
+            ResourceLocation type = ResourceLocation.tryParse(rest);
+            return type == null ? rest : BuiltInRegistries.ENTITY_TYPE.getOptional(type).map(t -> t.getDescription().getString()).orElse(rest);
+        }
+        if (cause.startsWith("spell:")) return "spell " + cause.substring("spell:".length());
+        return playerName(server, cause);
+    }
+
+    @Nullable
+    private static String playerName(MinecraftServer server, String cause) {
+        if (!cause.startsWith("player:")) return null;
         try {
             UUID uuid = UUID.fromString(cause.substring("player:".length()));
             var cache = server.getProfileCache();

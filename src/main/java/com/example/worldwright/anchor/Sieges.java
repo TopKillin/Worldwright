@@ -187,10 +187,11 @@ public final class Sieges {
         return true;
     }
 
-    /** A player who took part, if any; otherwise the kind of mob that did. */
+    /** A player who took part, if any; otherwise the mob that did: "npc:&lt;entity type&gt;#&lt;its name&gt;". */
     private static String cause(List<LivingEntity> fighters) {
         for (LivingEntity fighter : fighters) if (fighter instanceof Player player) return Pledges.cause(player);
-        return "npc:" + BuiltInRegistries.ENTITY_TYPE.getKey(fighters.getFirst().getType());
+        LivingEntity mob = fighters.getFirst();
+        return "npc:" + BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()) + "#" + mob.getName().getString();
     }
 
     /** A siege that ended without a capture: the players who defended earn reputation with the owner. */
