@@ -1,0 +1,11 @@
+.gradle/
+build/
+run/
+release/
+out/
+.idea/
+*.iml
+
+# Local build/run output
+build-log.txt
+run-log.txt

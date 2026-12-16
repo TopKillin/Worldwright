@@ -1,0 +1,41 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${mod_version}"
+displayName = "${mod_name}"
+description = '''
+A living world: factions claim land with anchors, borders grow and shrink, and raids, captures and ruins are remembered.
+'''
+
+[[dependencies.${mod_id}]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.150,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version},1.21.2)"
+ordering = "NONE"
+side = "BOTH"
+
+# Not needed. If it's there, its factions and NPCs take part in territory.
+[[dependencies.${mod_id}]]
+modId = "mobwright"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
+
+# Not needed. If it's there, spells can read and change territory.
+[[dependencies.${mod_id}]]
+modId = "magicspells"
+type = "optional"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"
