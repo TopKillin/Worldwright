@@ -53,7 +53,7 @@ public final class WorldwrightCommand {
     @SubscribeEvent
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor())
-                .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.sim())
+                .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.borders()).then(TerritoryCommand.sim())
                 .then(ConflictCommand.raid()).then(ConflictCommand.capture()).then(ConflictCommand.raze()).then(ConflictCommand.reclaim())
                 .then(ConflictCommand.history()).then(PledgeCommand.pledge()));
     }

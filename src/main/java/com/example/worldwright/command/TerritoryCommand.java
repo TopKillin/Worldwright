@@ -2,6 +2,7 @@ package com.example.worldwright.command;
 
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
+import com.example.worldwright.territory.BorderWatch;
 import com.example.worldwright.territory.Cell;
 import com.example.worldwright.territory.CellPos;
 import com.example.worldwright.territory.InfluencePass;
@@ -21,6 +22,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -47,6 +49,23 @@ final class TerritoryCommand {
 
     static LiteralArgumentBuilder<CommandSourceStack> map() {
         return Commands.literal("map").executes(TerritoryCommand::map);
+    }
+
+    /** /ww borders [on|off]: the particle overlay. Anyone may use it. With no argument it switches. */
+    static LiteralArgumentBuilder<CommandSourceStack> borders() {
+        return Commands.literal("borders")
+                .executes(context -> setBorders(context, !BorderWatch.overlayOn(context.getSource().getPlayerOrException())))
+                .then(Commands.literal("on").executes(context -> setBorders(context, true)))
+                .then(Commands.literal("off").executes(context -> setBorders(context, false)));
+    }
+
+    private static int setBorders(CommandContext<CommandSourceStack> context, boolean on) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        BorderWatch.setOverlay(player, on);
+        context.getSource().sendSuccess(() -> on
+                ? Component.literal("Border overlay on: colored particles line the edges of claimed land near you. /ww borders off to hide it.")
+                : Component.literal("Border overlay off"), false);
+        return on ? 1 : 0;
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> sim() {

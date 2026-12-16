@@ -24,6 +24,7 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.IntValue CAPTURE_SECONDS;
     public static final ModConfigSpec.DoubleValue CAPTURE_RADIUS;
     public static final ModConfigSpec.BooleanValue PLAYERS_CAN_CAPTURE;
+    public static final ModConfigSpec.BooleanValue BORDER_TITLES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -77,6 +78,12 @@ public final class WorldwrightConfig {
         PLAYERS_CAN_CAPTURE = builder
                 .comment("Whether players can capture anchors by holding their area.")
                 .define("players_can_capture", true);
+        builder.pop();
+
+        builder.push("display");
+        BORDER_TITLES = builder
+                .comment("Show the owner's name as a title when a player walks into land with a different owner.")
+                .define("border_titles", true);
         builder.pop();
         SPEC = builder.build();
     }
