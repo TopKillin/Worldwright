@@ -15,6 +15,13 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue LOSE_THRESHOLD;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> DIMENSIONS;
 
+    public static final ModConfigSpec.DoubleValue RAID_STRENGTH_LOSS;
+    public static final ModConfigSpec.DoubleValue RAID_DAYS;
+    public static final ModConfigSpec.DoubleValue CAPTURE_GRACE_DAYS;
+    public static final ModConfigSpec.DoubleValue CAPTURE_COOLDOWN_DAYS;
+    public static final ModConfigSpec.DoubleValue RECLAIM_STRENGTH;
+    public static final ModConfigSpec.DoubleValue FALLEN_DAYS;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("influence");
@@ -37,6 +44,27 @@ public final class WorldwrightConfig {
                 .comment("Dimensions where territory is simulated.")
                 .defineListAllowEmpty("dimensions", List.of("minecraft:overworld"), () -> "minecraft:overworld",
                         value -> value instanceof String);
+        builder.pop();
+
+        builder.push("conflict");
+        RAID_STRENGTH_LOSS = builder
+                .comment("Strength a raided anchor loses.")
+                .defineInRange("raid_strength_loss", 30.0, 0, 100);
+        RAID_DAYS = builder
+                .comment("In-game days a raided anchor projects at half strength before it recovers.")
+                .defineInRange("raid_days", 1.0, 0, 365);
+        CAPTURE_GRACE_DAYS = builder
+                .comment("In-game days a captured anchor projects at a quarter of its strength while its new owner settles in.")
+                .defineInRange("capture_grace_days", 3.0, 0, 365);
+        CAPTURE_COOLDOWN_DAYS = builder
+                .comment("In-game days before the same anchor can be captured again.")
+                .defineInRange("capture_cooldown_days", 1.0, 0, 365);
+        RECLAIM_STRENGTH = builder
+                .comment("Strength a reclaimed ruin starts with.")
+                .defineInRange("reclaim_strength", 10.0, 0, 100);
+        FALLEN_DAYS = builder
+                .comment("In-game days a faction with no anchors stays listed as fallen before it is removed. Factions from Mobwright are never removed.")
+                .defineInRange("fallen_days", 30.0, 0, 3650);
         builder.pop();
         SPEC = builder.build();
     }

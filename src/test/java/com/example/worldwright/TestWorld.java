@@ -4,6 +4,7 @@ import net.minecraft.server.MinecraftServer;
 
 import java.lang.reflect.Method;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
 /** Runs test code on the game's own thread, with the worlds loaded. */
 public final class TestWorld {
@@ -28,7 +29,7 @@ public final class TestWorld {
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
-        }).join();
+        }).orTimeout(60, TimeUnit.SECONDS).join(); // a crashed game server fails the test instead of hanging it
     }
 
     /** NeoForge's test server starts without any worlds. The first test that needs one loads them. */

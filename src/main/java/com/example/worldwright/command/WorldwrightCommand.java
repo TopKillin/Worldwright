@@ -3,6 +3,8 @@ package com.example.worldwright.command;
 import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.anchor.Anchor;
 import com.example.worldwright.anchor.AnchorTier;
+import com.example.worldwright.anchor.Conflicts;
+import com.example.worldwright.chronicle.Chronicle;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.territory.CellPos;
@@ -31,7 +33,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
-/** /ww faction ... and /ww anchor ... Reading is for everyone; changing is for admins. The rest is in {@link TerritoryCommand}. */
+/** /ww faction ... and /ww anchor ... Reading is for everyone; changing is for admins. The rest is in {@link TerritoryCommand} and {@link ConflictCommand}. */
 @EventBusSubscriber(modid = WorldwrightMod.MODID)
 public final class WorldwrightCommand {
     /** How far "the nearest anchor" may be, in blocks. */
@@ -40,7 +42,7 @@ public final class WorldwrightCommand {
     private static final SimpleCommandExceptionType NO_ANCHOR_NEAR =
             new SimpleCommandExceptionType(Component.literal("No anchor within " + (int) NEAR + " blocks"));
 
-    private static final SuggestionProvider<CommandSourceStack> FACTIONS = (context, builder) ->
+    static final SuggestionProvider<CommandSourceStack> FACTIONS = (context, builder) ->
             SharedSuggestionProvider.suggest(FactionRegistry.get(context.getSource().getServer()).all().stream().map(Faction::id), builder);
     private static final SuggestionProvider<CommandSourceStack> TIERS = (context, builder) ->
             SharedSuggestionProvider.suggest(Arrays.stream(AnchorTier.values()).map(AnchorTier::id), builder);
@@ -50,7 +52,9 @@ public final class WorldwrightCommand {
     @SubscribeEvent
     static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor())
-                .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.sim()));
+                .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.sim())
+                .then(ConflictCommand.raid()).then(ConflictCommand.capture()).then(ConflictCommand.raze()).then(ConflictCommand.reclaim())
+                .then(ConflictCommand.history()));
     }
 
     // ------------------------------------------------------------------ /ww faction
@@ -116,14 +120,14 @@ public final class WorldwrightCommand {
         if (!FactionRegistry.ID.matcher(id).matches())
             throw fail("A faction id uses only a-z, 0-9 and _ (at most 32)");
         if (registry.get(id) != null) throw fail("There is already a faction called " + id);
-        Faction faction = registry.create(id, name != null ? name : titleCase(id));
+        Faction faction = Territories.createFaction(context.getSource().getServer(), id, name != null ? name : titleCase(id), cause(context.getSource()));
         context.getSource().sendSuccess(() -> Component.literal("Created ").append(faction.displayName()), true);
         return 1;
     }
 
     private static int removeFaction(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         Faction faction = faction(context, "faction");
-        int ruined = Territories.removeFaction(context.getSource().getServer(), faction);
+        int ruined = Territories.removeFaction(context.getSource().getServer(), faction, cause(context.getSource()));
         context.getSource().sendSuccess(() -> Component.literal("Removed ").append(faction.displayName())
                 .append(ruined > 0 ? "; " + ruined + " of its anchors are now ruins" : ""), true);
         return 1;
@@ -192,10 +196,12 @@ public final class WorldwrightCommand {
         ServerLevel level = source.getLevel();
         BlockPos pos = BlockPos.containing(source.getPosition());
         if (name == null) name = tier.displayName() + " in the " + biomeName(level, pos);
-        // A newly founded anchor starts small, as in the design doc.
-        Anchor anchor = TerritoryData.get(level).addAnchor(pos, name, faction.id(), tier, 10, false);
-        if (anchor == null) throw fail("There is already an anchor at this block");
-        FactionRegistry.get(source.getServer()).setFallenSince(faction, Faction.NOT_FALLEN);
+        Anchor anchor;
+        try {
+            anchor = Conflicts.found(level, pos, name, faction, tier, false, cause(source));
+        } catch (Conflicts.ConflictException e) {
+            throw fail(e.getMessage());
+        }
         source.sendSuccess(() -> Component.literal("Placed ").append(summary(source, anchor)), true);
         return 1;
     }
@@ -214,14 +220,14 @@ public final class WorldwrightCommand {
         CommandSourceStack source = context.getSource();
         TerritoryData data = TerritoryData.get(source.getLevel());
         Anchor anchor = nearest(source, data);
-        data.removeAnchor(anchor);
+        Conflicts.remove(source.getLevel(), anchor, cause(source));
         source.sendSuccess(() -> Component.literal("Removed " + anchor.name()), true);
         return 1;
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private static Faction faction(CommandContext<CommandSourceStack> context, String argument) throws CommandSyntaxException {
+    static Faction faction(CommandContext<CommandSourceStack> context, String argument) throws CommandSyntaxException {
         String id = StringArgumentType.getString(context, argument);
         Faction faction = FactionRegistry.get(context.getSource().getServer()).get(id);
         if (faction == null) throw fail("No faction called " + id);
@@ -235,7 +241,7 @@ public final class WorldwrightCommand {
     }
 
     /** "Fort Ashfall (fort_ashfall) Outpost of Ashen Empire at 10, 64, -20". */
-    private static MutableComponent summary(CommandSourceStack source, Anchor anchor) {
+    static MutableComponent summary(CommandSourceStack source, Anchor anchor) {
         Faction owner = anchor.owner() == null ? null : FactionRegistry.get(source.getServer()).get(anchor.owner());
         MutableComponent text = Component.literal(anchor.name()).withStyle(ChatFormatting.WHITE)
                 .append(Component.literal(" (" + anchor.id() + ") ").withStyle(ChatFormatting.GRAY))
@@ -257,7 +263,12 @@ public final class WorldwrightCommand {
                 .collect(Collectors.joining(" "));
     }
 
-    private static CommandSyntaxException fail(String message) {
+    /** "player:<uuid>" when a player ran it, otherwise "command". Written to the chronicle. */
+    static String cause(CommandSourceStack source) {
+        return source.getPlayer() != null ? "player:" + source.getPlayer().getUUID() : Chronicle.COMMAND;
+    }
+
+    static CommandSyntaxException fail(String message) {
         return new SimpleCommandExceptionType(Component.literal(message)).create();
     }
 }
