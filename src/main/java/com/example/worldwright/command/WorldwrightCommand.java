@@ -31,7 +31,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
-/** /ww faction ... and /ww anchor ... Reading is for everyone; changing is for admins. */
+/** /ww faction ... and /ww anchor ... Reading is for everyone; changing is for admins. The rest is in {@link TerritoryCommand}. */
 @EventBusSubscriber(modid = WorldwrightMod.MODID)
 public final class WorldwrightCommand {
     /** How far "the nearest anchor" may be, in blocks. */
@@ -49,7 +49,8 @@ public final class WorldwrightCommand {
 
     @SubscribeEvent
     static void register(RegisterCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor()));
+        event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor())
+                .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.sim()));
     }
 
     // ------------------------------------------------------------------ /ww faction
