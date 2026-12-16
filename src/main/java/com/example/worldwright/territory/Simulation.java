@@ -2,6 +2,7 @@ package com.example.worldwright.territory;
 
 import com.example.worldwright.WorldwrightConfig;
 import com.example.worldwright.WorldwrightMod;
+import com.example.worldwright.api.CellControlChangedEvent;
 import com.example.worldwright.chronicle.Chronicle;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
@@ -11,6 +12,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -62,6 +64,11 @@ public final class Simulation {
             return faction == null ? -1 : faction.index();
         }, level.getGameTime(), SimRules.current());
         logChanges(level, registry, changes);
+        for (InfluencePass.ControlChange change : changes) {
+            Faction from = registry.byIndex(change.from()), to = registry.byIndex(change.to());
+            NeoForge.EVENT_BUS.post(new CellControlChangedEvent(level, change.cell(), from == null ? null : from.id(),
+                    to == null ? null : to.id(), change.contested()));
+        }
         return changes;
     }
 

@@ -76,6 +76,8 @@ public final class AnchorCores {
         if (!Simulation.enabledIn(level)) return "Territory is off in this dimension";
         Faction faction = Pledges.of(player);
         if (faction == null) return "Pledge to a faction first: /ww pledge <faction>";
+        String refusal = Pledges.refusal(player, faction);
+        if (refusal != null) return refusal;
         String name = stack.has(DataComponents.CUSTOM_NAME) ? stack.getHoverName().getString() : AnchorNames.defaultName(level, pos, tier);
         try {
             Anchor anchor = Conflicts.found(level, pos, name, faction, tier, true, Pledges.cause(player));
@@ -153,6 +155,8 @@ public final class AnchorCores {
             return new Reclaim(false, Component.literal("These ruins hold no memory of an anchor"));
         Faction faction = Pledges.of(player);
         if (faction == null) return new Reclaim(false, Component.literal("Pledge to a faction first: /ww pledge <faction>"));
+        String refusal = Pledges.refusal(player, faction);
+        if (refusal != null) return new Reclaim(false, Component.literal(refusal));
         try {
             Conflicts.reclaim(level, anchor, faction, Pledges.cause(player));
         } catch (Conflicts.ConflictException e) {

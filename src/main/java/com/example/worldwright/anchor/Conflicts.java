@@ -1,5 +1,6 @@
 package com.example.worldwright.anchor;
 
+import com.example.worldwright.api.AnchorStateChangedEvent;
 import com.example.worldwright.chronicle.Chronicle;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
@@ -8,14 +9,14 @@ import com.example.worldwright.territory.TerritoryData;
 import com.example.worldwright.territory.Territories;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.common.NeoForge;
 
 import javax.annotation.Nullable;
 
 /**
  * Everything that happens to anchors: founding, raids, captures, razing, reclaiming and removal.
- * Each one changes the anchor only; the next influence pass moves the borders. Each one is written to the chronicle.
- *
- * Commands call these today. Later, anchor core blocks and holding an area will call the same methods.
+ * Each one changes the anchor only; the next influence pass moves the borders. Each one is written to the chronicle
+ * and posted as an {@link AnchorStateChangedEvent}.
  */
 public final class Conflicts {
     /** Why an event can't happen, in words for the player. */
@@ -106,6 +107,7 @@ public final class Conflicts {
         data.removeAnchor(anchor);
         Chronicle.write(level, Chronicle.entry(level, Chronicle.ANCHOR_REMOVED).anchor(anchor, cell).from(anchor.owner()).cause(cause));
         Territories.updateFallen(level.getServer(), anchor.owner(), cause);
+        NeoForge.EVENT_BUS.post(new AnchorStateChangedEvent(level, anchor, Chronicle.ANCHOR_REMOVED, null, anchor.owner(), cause));
     }
 
     private static void notRuined(Anchor anchor) throws ConflictException {
@@ -121,5 +123,6 @@ public final class Conflicts {
     private static void log(ServerLevel level, String type, Anchor anchor, @Nullable String faction, @Nullable String from, String cause) {
         long cell = TerritoryData.get(level).cellOf(anchor.pos());
         Chronicle.write(level, Chronicle.entry(level, type).anchor(anchor, cell).faction(faction).from(from).cause(cause));
+        NeoForge.EVENT_BUS.post(new AnchorStateChangedEvent(level, anchor, type, faction, from, cause));
     }
 }

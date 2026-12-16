@@ -25,6 +25,10 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue CAPTURE_RADIUS;
     public static final ModConfigSpec.BooleanValue PLAYERS_CAN_CAPTURE;
     public static final ModConfigSpec.BooleanValue BORDER_TITLES;
+    public static final ModConfigSpec.BooleanValue IMPORT_MOBWRIGHT_FACTIONS;
+    public static final ModConfigSpec.IntValue CAPTURE_REPUTATION;
+    public static final ModConfigSpec.IntValue RAZE_REPUTATION;
+    public static final ModConfigSpec.IntValue DEFEND_REPUTATION;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -78,6 +82,21 @@ public final class WorldwrightConfig {
         PLAYERS_CAN_CAPTURE = builder
                 .comment("Whether players can capture anchors by holding their area.")
                 .define("players_can_capture", true);
+        builder.pop();
+
+        builder.push("mobwright");
+        IMPORT_MOBWRIGHT_FACTIONS = builder
+                .comment("If Mobwright is installed: make its factions Worldwright factions, so they can hold land.")
+                .define("import_factions", true);
+        CAPTURE_REPUTATION = builder
+                .comment("Reputation a player gains (negative: loses) with a Mobwright faction for capturing its anchor.")
+                .defineInRange("capture_reputation", -20, -200, 200);
+        RAZE_REPUTATION = builder
+                .comment("The same for razing its anchor.")
+                .defineInRange("raze_reputation", -30, -200, 200);
+        DEFEND_REPUTATION = builder
+                .comment("The same for being there when a siege of its anchor fails.")
+                .defineInRange("defend_reputation", 5, -200, 200);
         builder.pop();
 
         builder.push("display");

@@ -18,9 +18,19 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import com.example.worldwright.WorldwrightConfig;
+import com.example.worldwright.link.MobwrightLink;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,7 +41,7 @@ import java.util.Map;
  * with no defender of the owner there, for the capture time. A boss bar shows how far along it is.
  * Defenders in the area pause it; when the attackers leave, it starts over.
  *
- * In M1 attackers and defenders are players, by their pledge. Mobwright NPCs join in when that link is built.
+ * Players take part by their pledge. With Mobwright installed, its mobs and NPCs take part for their own faction.
  */
 @EventBusSubscriber(modid = WorldwrightMod.MODID)
 public final class Sieges {
@@ -50,6 +60,10 @@ public final class Sieges {
         private int ticks;
         @Nullable
         private ServerBossEvent bar;
+        /** The owner under siege, and players who stood in to defend it, for their reward if the siege fails. */
+        @Nullable
+        private String owner;
+        private final Set<UUID> defenders = new HashSet<>();
 
         @Nullable public String faction() { return faction; }
         public int ticks() { return ticks; }
@@ -97,6 +111,7 @@ public final class Sieges {
             Map.Entry<String, Siege> entry = it.next();
             if (!seen.containsKey(entry.getKey())) {
                 hideBar(entry.getValue());
+                failed(server, entry.getValue());
                 it.remove();
             }
         }
@@ -111,39 +126,55 @@ public final class Sieges {
         if (owner == null) return false;
 
         double radiusSqr = rules.captureRadius() * rules.captureRadius();
-        Map<Faction, List<ServerPlayer>> attackers = new LinkedHashMap<>();
+        Map<Faction, List<LivingEntity>> attackers = new LinkedHashMap<>();
         boolean defended = false;
         List<ServerPlayer> watching = new ArrayList<>();
+        List<ServerPlayer> defenders = new ArrayList<>();
         for (ServerPlayer player : level.players()) {
             if (player.isSpectator() || !player.isAlive()) continue;
             double distance = player.distanceToSqr(anchor.pos().getCenter());
             if (distance <= radiusSqr * 4) watching.add(player);
             if (distance > radiusSqr) continue;
             Faction pledge = Pledges.of(player);
-            if (pledge == owner) defended = true;
-            else if (pledge != null && pledge.isEnemyOf(owner) && rules.playersCanCapture())
+            if (pledge == owner) {
+                defended = true;
+                defenders.add(player);
+            } else if (pledge != null && pledge.isEnemyOf(owner) && rules.playersCanCapture())
                 attackers.computeIfAbsent(pledge, f -> new ArrayList<>()).add(player);
+        }
+        // Mobwright mobs and NPCs fight for their own faction.
+        if (MobwrightLink.isAvailable()) {
+            AABB area = new AABB(anchor.pos()).inflate(rules.captureRadius());
+            for (LivingEntity mob : level.getEntitiesOfClass(LivingEntity.class, area,
+                    e -> !(e instanceof Player) && e.isAlive() && e.distanceToSqr(anchor.pos().getCenter()) <= radiusSqr)) {
+                Faction side = MobwrightLink.factionOf(mob, registry);
+                if (side == owner) defended = true;
+                else if (side != null && side.isEnemyOf(owner)) attackers.computeIfAbsent(side, f -> new ArrayList<>()).add(mob);
+            }
         }
         if (attackers.isEmpty()) return false;
 
         long now = level.getGameTime();
         if (anchor.cooldownUntil() != Anchor.NONE && now < anchor.cooldownUntil()) {
             long minutes = (anchor.cooldownUntil() - now + 1199) / 1200;
-            for (List<ServerPlayer> group : attackers.values()) for (ServerPlayer player : group)
-                player.displayClientMessage(Component.literal(anchor.name() + " was captured recently; try again in " + minutes + " minute(s)")
+            for (List<LivingEntity> group : attackers.values()) for (LivingEntity fighter : group)
+                if (fighter instanceof ServerPlayer player) player.displayClientMessage(Component.literal(anchor.name() + " was captured recently; try again in " + minutes + " minute(s)")
                         .withStyle(ChatFormatting.GRAY), true);
             return false;
         }
 
         Faction leader = null;
-        for (Map.Entry<Faction, List<ServerPlayer>> entry : attackers.entrySet()) {
+        for (Map.Entry<Faction, List<LivingEntity>> entry : attackers.entrySet()) {
             if (leader == null || entry.getValue().size() > attackers.get(leader).size()) leader = entry.getKey();
         }
         boolean done = siege.advance(leader.id(), defended, STEP, rules.captureTicks());
+        siege.owner = owner.id();
+        for (ServerPlayer player : defenders) siege.defenders.add(player.getUUID());
         if (done) {
             hideBar(siege);
+            siege.defenders.clear(); // they lost: no reward
             try {
-                Conflicts.capture(level, anchor, leader, Pledges.cause(attackers.get(leader).getFirst()));
+                Conflicts.capture(level, anchor, leader, cause(attackers.get(leader)));
                 Component message = Component.literal(anchor.name() + " was captured by ").append(leader.displayName());
                 for (ServerPlayer player : watching) player.displayClientMessage(message, false);
             } catch (Conflicts.ConflictException e) {
@@ -154,6 +185,24 @@ public final class Sieges {
         showBar(siege, anchor, leader, defended, rules, watching);
         seen.put(key, siege);
         return true;
+    }
+
+    /** A player who took part, if any; otherwise the kind of mob that did. */
+    private static String cause(List<LivingEntity> fighters) {
+        for (LivingEntity fighter : fighters) if (fighter instanceof Player player) return Pledges.cause(player);
+        return "npc:" + BuiltInRegistries.ENTITY_TYPE.getKey(fighters.getFirst().getType());
+    }
+
+    /** A siege that ended without a capture: the players who defended earn reputation with the owner. */
+    private static void failed(MinecraftServer server, Siege siege) {
+        if (siege.owner == null || siege.ticks() == 0 && siege.defenders.isEmpty()) return;
+        Faction owner = FactionRegistry.get(server).get(siege.owner);
+        if (owner == null) return;
+        int amount = MobwrightLink.reputation(WorldwrightConfig.DEFEND_REPUTATION);
+        for (UUID id : siege.defenders) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) MobwrightLink.changeReputation(player, owner, amount);
+        }
     }
 
     private static void showBar(Siege siege, Anchor anchor, Faction attacker, boolean defended, ConflictRules rules, List<ServerPlayer> watching) {

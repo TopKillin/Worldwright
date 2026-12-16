@@ -33,6 +33,11 @@ final class PledgeCommand {
                         .executes(context -> {
                             ServerPlayer player = context.getSource().getPlayerOrException();
                             Faction faction = WorldwrightCommand.faction(context, "faction");
+                            String refusal = Pledges.refusal(player, faction);
+                            if (refusal != null) {
+                                context.getSource().sendFailure(Component.literal(refusal));
+                                return 0;
+                            }
                             Pledges.set(player, faction);
                             context.getSource().sendSuccess(() -> Component.literal("You now side with ").append(faction.displayName())
                                     .append(Component.literal(". Cores you place are founded for it, and you can capture its enemies' anchors.")
