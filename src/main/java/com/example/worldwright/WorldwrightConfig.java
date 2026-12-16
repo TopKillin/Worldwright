@@ -21,6 +21,9 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue CAPTURE_COOLDOWN_DAYS;
     public static final ModConfigSpec.DoubleValue RECLAIM_STRENGTH;
     public static final ModConfigSpec.DoubleValue FALLEN_DAYS;
+    public static final ModConfigSpec.IntValue CAPTURE_SECONDS;
+    public static final ModConfigSpec.DoubleValue CAPTURE_RADIUS;
+    public static final ModConfigSpec.BooleanValue PLAYERS_CAN_CAPTURE;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -65,6 +68,15 @@ public final class WorldwrightConfig {
         FALLEN_DAYS = builder
                 .comment("In-game days a faction with no anchors stays listed as fallen before it is removed. Factions from Mobwright are never removed.")
                 .defineInRange("fallen_days", 30.0, 0, 3650);
+        CAPTURE_SECONDS = builder
+                .comment("Seconds attackers must hold the area around a core, with no defender in it, to capture the anchor.")
+                .defineInRange("capture_seconds", 60, 1, 3600);
+        CAPTURE_RADIUS = builder
+                .comment("Blocks around a core that count as its area, for capturing and defending.")
+                .defineInRange("capture_radius", 16.0, 1, 128);
+        PLAYERS_CAN_CAPTURE = builder
+                .comment("Whether players can capture anchors by holding their area.")
+                .define("players_can_capture", true);
         builder.pop();
         SPEC = builder.build();
     }

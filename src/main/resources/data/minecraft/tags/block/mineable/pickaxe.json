@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "worldwright:camp_core",
+    "worldwright:outpost_core",
+    "worldwright:village_core",
+    "worldwright:fortress_core",
+    "worldwright:capital_core",
+    "worldwright:ruined_core"
+  ]
+}

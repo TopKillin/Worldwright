@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SIS",
+    "IKI",
+    "SIS"
+  ],
+  "key": {
+    "S": {
+      "item": "minecraft:stone_bricks"
+    },
+    "I": {
+      "item": "minecraft:iron_block"
+    },
+    "K": {
+      "item": "worldwright:village_core"
+    }
+  },
+  "result": {
+    "id": "worldwright:fortress_core",
+    "count": 1
+  }
+}

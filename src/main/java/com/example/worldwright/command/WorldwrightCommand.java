@@ -2,6 +2,7 @@ package com.example.worldwright.command;
 
 import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.anchor.Anchor;
+import com.example.worldwright.anchor.AnchorNames;
 import com.example.worldwright.anchor.AnchorTier;
 import com.example.worldwright.anchor.Conflicts;
 import com.example.worldwright.chronicle.Chronicle;
@@ -54,7 +55,7 @@ public final class WorldwrightCommand {
         event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor())
                 .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.sim())
                 .then(ConflictCommand.raid()).then(ConflictCommand.capture()).then(ConflictCommand.raze()).then(ConflictCommand.reclaim())
-                .then(ConflictCommand.history()));
+                .then(ConflictCommand.history()).then(PledgeCommand.pledge()));
     }
 
     // ------------------------------------------------------------------ /ww faction
@@ -120,7 +121,7 @@ public final class WorldwrightCommand {
         if (!FactionRegistry.ID.matcher(id).matches())
             throw fail("A faction id uses only a-z, 0-9 and _ (at most 32)");
         if (registry.get(id) != null) throw fail("There is already a faction called " + id);
-        Faction faction = Territories.createFaction(context.getSource().getServer(), id, name != null ? name : titleCase(id), cause(context.getSource()));
+        Faction faction = Territories.createFaction(context.getSource().getServer(), id, name != null ? name : AnchorNames.titleCase(id), cause(context.getSource()));
         context.getSource().sendSuccess(() -> Component.literal("Created ").append(faction.displayName()), true);
         return 1;
     }
@@ -195,7 +196,7 @@ public final class WorldwrightCommand {
                 + Arrays.stream(AnchorTier.values()).map(AnchorTier::id).collect(Collectors.joining(", ")));
         ServerLevel level = source.getLevel();
         BlockPos pos = BlockPos.containing(source.getPosition());
-        if (name == null) name = tier.displayName() + " in the " + biomeName(level, pos);
+        if (name == null) name = AnchorNames.defaultName(level, pos, tier);
         Anchor anchor;
         try {
             anchor = Conflicts.found(level, pos, name, faction, tier, false, cause(source));
@@ -250,17 +251,6 @@ public final class WorldwrightCommand {
         else text.append(Component.literal(" (ruin)").withStyle(ChatFormatting.DARK_GRAY));
         BlockPos pos = anchor.pos();
         return text.append(Component.literal(" at " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ()).withStyle(ChatFormatting.GRAY));
-    }
-
-    /** "Dark Forest", from the biome's id. */
-    private static String biomeName(ServerLevel level, BlockPos pos) {
-        return level.getBiome(pos).unwrapKey().map(key -> titleCase(key.location().getPath())).orElse("Wilds");
-    }
-
-    private static String titleCase(String id) {
-        return Arrays.stream(id.split("_")).filter(word -> !word.isEmpty())
-                .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
-                .collect(Collectors.joining(" "));
     }
 
     /** "player:<uuid>" when a player ran it, otherwise "command". Written to the chronicle. */

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GDG",
+    "DKD",
+    "GDG"
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:gold_block"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "K": {
+      "item": "worldwright:fortress_core"
+    }
+  },
+  "result": {
+    "id": "worldwright:capital_core",
+    "count": 1
+  }
+}

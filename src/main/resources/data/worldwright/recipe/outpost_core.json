@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SBS",
+    "SKS",
+    "SSS"
+  ],
+  "key": {
+    "B": {
+      "tag": "minecraft:banners"
+    },
+    "K": {
+      "item": "worldwright:camp_core"
+    },
+    "S": {
+      "item": "minecraft:cobblestone"
+    }
+  },
+  "result": {
+    "id": "worldwright:outpost_core",
+    "count": 1
+  }
+}

@@ -13,10 +13,10 @@ import org.slf4j.Logger;
  * Where things live (M1, see the design doc "Worldwright M1: territory and factions design"):
  *  - faction/    the faction registry: ids, names, colors, enemies, fallen factions
  *  - territory/  cells, influence, the influence pass and control rules
- *  - anchor/     anchor tiers and states (later: core blocks, and raid / capture / raze / reclaim)
+ *  - anchor/     anchor tiers and states, conflict events, the core blocks, and capturing by holding an area
+ *  - chronicle/  the history log, one JSON line per event
  *  - command/    /ww
- * Still to come: chronicle/ (the history log), link/ (Mobwright and MagicSpellsNeo, both optional),
- * client/ (border titles and the border overlay).
+ * Still to come: link/ (Mobwright and MagicSpellsNeo, both optional), client/ (border titles and the border overlay).
  */
 @Mod(WorldwrightMod.MODID)
 public class WorldwrightMod {
@@ -25,5 +25,8 @@ public class WorldwrightMod {
 
     public WorldwrightMod(IEventBus modEventBus, ModContainer container) {
         container.registerConfig(ModConfig.Type.SERVER, WorldwrightConfig.SPEC);
+        ModBlocks.BLOCKS.register(modEventBus);
+        ModBlocks.ITEMS.register(modEventBus);
+        ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
     }
 }

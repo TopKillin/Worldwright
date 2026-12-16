@@ -33,6 +33,8 @@ final class TerritoryCommand {
     /** Cells from the player to each edge of /ww map: 7 makes a 15 × 15 grid. */
     private static final int MAP_REACH = 7;
     private static final String SQUARE = "█";
+    /** Your own cell: shaded, in the cell's color. As wide as {@link #SQUARE} in Minecraft's font, so rows stay lined up. */
+    private static final String YOU = "▓";
 
     private static final SimpleCommandExceptionType NOT_HERE =
             new SimpleCommandExceptionType(Component.literal("Territory is off in this dimension (see worldwright-server.toml)"));
@@ -111,14 +113,14 @@ final class TerritoryCommand {
                         : Style.EMPTY.withColor(contested ? ChatFormatting.WHITE : ChatFormatting.DARK_GRAY);
                 MutableComponent hover = Component.literal("Cell " + CellPos.toString(pos) + (dx == 0 && dz == 0 ? " (you)" : "") + "\n")
                         .append(control(registry, cell));
-                // You are the "+" in the middle.
-                row.append(Component.literal(dx == 0 && dz == 0 ? "+" : SQUARE)
+                // You are the shaded square in the middle.
+                row.append(Component.literal(dx == 0 && dz == 0 ? YOU : SQUARE)
                         .withStyle(style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover))));
             }
             source.sendSuccess(() -> row, false);
         }
 
-        MutableComponent legend = Component.literal("+ you").withStyle(ChatFormatting.GRAY);
+        MutableComponent legend = Component.literal(YOU + " you").withStyle(ChatFormatting.GRAY);
         for (Faction faction : shown) legend.append("  ").append(Component.literal(SQUARE + " ").withStyle(Style.EMPTY.withColor(faction.color())))
                 .append(faction.displayName());
         if (anyContested) legend.append(Component.literal("  " + SQUARE + " contested").withStyle(ChatFormatting.WHITE));

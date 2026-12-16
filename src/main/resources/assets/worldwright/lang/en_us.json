@@ -1,2 +1,8 @@
 {
+  "block.worldwright.camp_core": "Camp Core",
+  "block.worldwright.outpost_core": "Outpost Core",
+  "block.worldwright.village_core": "Village Core",
+  "block.worldwright.fortress_core": "Fortress Core",
+  "block.worldwright.capital_core": "Capital Core",
+  "block.worldwright.ruined_core": "Ruined Core"
 }

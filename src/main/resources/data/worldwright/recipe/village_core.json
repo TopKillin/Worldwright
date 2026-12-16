@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " L ",
+    "BKB",
+    "BBB"
+  ],
+  "key": {
+    "L": {
+      "item": "minecraft:bell"
+    },
+    "K": {
+      "item": "worldwright:outpost_core"
+    },
+    "B": {
+      "item": "minecraft:bricks"
+    }
+  },
+  "result": {
+    "id": "worldwright:village_core",
+    "count": 1
+  }
+}
