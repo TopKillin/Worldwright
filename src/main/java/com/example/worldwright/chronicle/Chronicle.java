@@ -28,7 +28,7 @@ import java.util.List;
  * "faction":"north","from":"ashen","cause":"player:&lt;uuid&gt;"}</pre>
  */
 public final class Chronicle {
-    public static final String FOUND = "found", RAID = "raid", CAPTURE = "capture", RAZE = "raze", RECLAIM = "reclaim",
+    public static final String FOUND = "found", RAID = "raid", CAPTURE = "capture", RAZE = "raze", RECLAIM = "reclaim", UPGRADE = "upgrade",
             ANCHOR_REMOVED = "anchor_removed", CELLS_GAINED = "cells_gained", CELLS_LOST = "cells_lost",
             FACTION_CREATED = "faction_created", FACTION_FALLEN = "faction_fallen", FACTION_RESTORED = "faction_restored",
             FACTION_REMOVED = "faction_removed";
@@ -134,6 +134,7 @@ public final class Chronicle {
         public Entry anchor(Anchor anchor, long cell) {
             json.addProperty("anchor", anchor.id());
             json.addProperty("name", anchor.name());
+            json.addProperty("tier", anchor.tier().id());
             return cell(cell);
         }
 

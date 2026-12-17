@@ -146,6 +146,7 @@ public final class TerritoryData extends SavedData {
 
     public void setStrength(Anchor anchor, float strength) {
         anchor.setStrength(strength);
+        if (anchor.strength() < anchor.tier().maxStrength) anchor.setFullSince(Anchor.NONE);
         setDirty();
     }
 
@@ -156,6 +157,29 @@ public final class TerritoryData extends SavedData {
 
     public void setCooldownUntil(Anchor anchor, long tick) {
         anchor.setCooldownUntil(tick);
+        setDirty();
+    }
+
+    /** A new tier keeps the strength, down to the new tier's most. */
+    public void setTier(Anchor anchor, AnchorTier tier) {
+        anchor.setTier(tier);
+        if (anchor.strength() < tier.maxStrength) anchor.setFullSince(Anchor.NONE);
+        setDirty();
+    }
+
+    public void setHasCore(Anchor anchor, boolean hasCore) {
+        anchor.setHasCore(hasCore);
+        setDirty();
+    }
+
+    public void setPaper(Anchor anchor, boolean paper) {
+        anchor.setPaper(paper);
+        setDirty();
+    }
+
+    public void setFullSince(Anchor anchor, long tick) {
+        if (anchor.fullSince() == tick) return;
+        anchor.setFullSince(tick);
         setDirty();
     }
 

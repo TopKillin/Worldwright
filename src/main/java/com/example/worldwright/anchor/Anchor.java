@@ -27,6 +27,13 @@ public final class Anchor {
     private long cooldownUntil = NONE;
     /** False for anchors placed by command without a core block. */
     private boolean hasCore;
+    /**
+     * A paper anchor: it exists in the data and projects influence, but its blocks aren't built yet, because a
+     * faction founded, reclaimed or upgraded it while nobody had its chunks loaded. They are built when they load.
+     */
+    private boolean paper;
+    /** The game tick it reached full strength, or {@link #NONE} while below it. */
+    private long fullSince = NONE;
 
     public Anchor(String id, BlockPos pos, String name, @Nullable String owner, AnchorTier tier, float strength, boolean hasCore) {
         this.id = id;
@@ -51,6 +58,8 @@ public final class Anchor {
     /** No capture before this game tick, or {@link #NONE}. */
     public long cooldownUntil() { return cooldownUntil; }
     public boolean hasCore() { return hasCore; }
+    public boolean paper() { return paper; }
+    public long fullSince() { return fullSince; }
 
     public void setName(String name) { this.name = name; }
     public void setOwner(@Nullable String owner) { this.owner = owner; }
@@ -58,6 +67,9 @@ public final class Anchor {
     public void setStrength(float strength) { this.strength = Mth.clamp(strength, 0, tier.maxStrength); }
     public void setState(AnchorState state, long until) { this.state = state; this.stateUntil = until; }
     public void setCooldownUntil(long tick) { this.cooldownUntil = tick; }
+    public void setHasCore(boolean hasCore) { this.hasCore = hasCore; }
+    public void setPaper(boolean paper) { this.paper = paper; }
+    public void setFullSince(long tick) { this.fullSince = tick; }
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
@@ -71,6 +83,8 @@ public final class Anchor {
         if (stateUntil != NONE) tag.putLong("state_until", stateUntil);
         if (cooldownUntil != NONE) tag.putLong("cooldown_until", cooldownUntil);
         tag.putBoolean("core", hasCore);
+        if (paper) tag.putBoolean("paper", true);
+        if (fullSince != NONE) tag.putLong("full_since", fullSince);
         return tag;
     }
 
@@ -86,6 +100,8 @@ public final class Anchor {
         anchor.state = AnchorState.byId(tag.getString("state"));
         anchor.stateUntil = tag.contains("state_until") ? tag.getLong("state_until") : NONE;
         anchor.cooldownUntil = tag.contains("cooldown_until") ? tag.getLong("cooldown_until") : NONE;
+        anchor.paper = tag.getBoolean("paper");
+        anchor.fullSince = tag.contains("full_since") ? tag.getLong("full_since") : NONE;
         return anchor;
     }
 }

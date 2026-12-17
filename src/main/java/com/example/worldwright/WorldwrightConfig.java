@@ -55,6 +55,19 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue SPAWN_DISTANCE;
     public static final ModConfigSpec.DoubleValue HOME_DISTANCE;
     public static final ModConfigSpec.IntValue MAX_SLOPE;
+    public static final ModConfigSpec.BooleanValue EXPANSION;
+    public static final ModConfigSpec.DoubleValue TURN_DAYS;
+    public static final ModConfigSpec.DoubleValue KEEP_STRENGTH;
+    public static final ModConfigSpec.DoubleValue POWER_PER_ANCHOR;
+    public static final ModConfigSpec.DoubleValue FOUND_COST;
+    public static final ModConfigSpec.DoubleValue RECLAIM_COST;
+    public static final ModConfigSpec.DoubleValue RECLAIM_DISTANCE;
+    public static final ModConfigSpec.DoubleValue UPGRADE_FULL_DAYS;
+    public static final ModConfigSpec.DoubleValue UPGRADE_COST_OUTPOST;
+    public static final ModConfigSpec.DoubleValue UPGRADE_COST_VILLAGE;
+    public static final ModConfigSpec.DoubleValue UPGRADE_COST_FORTRESS;
+    public static final ModConfigSpec.DoubleValue UPGRADE_COST_CAPITAL;
+    public static final ModConfigSpec.DoubleValue WAR_DAYS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -206,6 +219,38 @@ public final class WorldwrightConfig {
         MAX_SLOPE = builder
                 .comment("The most the ground may rise or fall, in blocks, across a new anchor's spot (16 blocks each way).")
                 .defineInRange("max_slope", 6, 0, 64);
+        EXPANSION = builder
+                .comment("Factions found, upgrade and reclaim anchors by themselves. Off for servers that only want player-placed anchors.")
+                .define("enabled", true);
+        TURN_DAYS = builder
+                .comment("In-game days between expansion turns. Each turn, every faction that can does one thing: reclaim, upgrade or found.")
+                .defineInRange("turn_days", 3.0, 0.05, 100);
+        KEEP_STRENGTH = builder
+                .comment("Strength each anchor keeps when its faction pays for expansion. Only strength above this is power to spare.")
+                .defineInRange("keep_strength", 10.0, 0, 100);
+        POWER_PER_ANCHOR = builder
+                .comment("A faction may hold one anchor, plus one more for each this much power (the strength of all its anchors).")
+                .defineInRange("power_per_anchor", 40.0, 1, 10000);
+        FOUND_COST = builder
+                .comment("Power a faction spends to found a new camp.")
+                .defineInRange("found_cost", 30.0, 0, 10000);
+        RECLAIM_COST = builder
+                .comment("Power a faction spends to reclaim a ruin.")
+                .defineInRange("reclaim_cost", 20.0, 0, 10000);
+        RECLAIM_DISTANCE = builder
+                .comment("Blocks from one of its anchors within which a faction reclaims ruins.")
+                .defineInRange("reclaim_distance", 192.0, 0, 4096);
+        UPGRADE_FULL_DAYS = builder
+                .comment("In-game days an anchor must have been at full strength before it goes up a tier.")
+                .defineInRange("upgrade_full_days", 2.0, 0, 100);
+        UPGRADE_COST_OUTPOST = builder.comment("Power spent to make a camp an outpost.").defineInRange("upgrade_cost_outpost", 20.0, 0, 10000);
+        UPGRADE_COST_VILLAGE = builder.comment("Power spent to make an outpost a village.").defineInRange("upgrade_cost_village", 40.0, 0, 10000);
+        UPGRADE_COST_FORTRESS = builder.comment("Power spent to make a village a fortress.").defineInRange("upgrade_cost_fortress", 80.0, 0, 10000);
+        UPGRADE_COST_CAPITAL = builder.comment("Power spent to make a fortress a capital. Only the seat, and only one per faction.")
+                .defineInRange("upgrade_cost_capital", 120.0, 0, 10000);
+        WAR_DAYS = builder
+                .comment("A faction that lost an anchor within this many in-game days, or has one raided now, is losing a war and doesn't expand.")
+                .defineInRange("war_days", 3.0, 0, 100);
         builder.pop();
 
         builder.push("display");

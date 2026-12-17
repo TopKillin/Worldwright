@@ -1,5 +1,6 @@
 package com.example.worldwright.command;
 
+import com.example.worldwright.anchor.AnchorTier;
 import com.example.worldwright.anchor.Anchor;
 import com.example.worldwright.anchor.Conflicts;
 import com.example.worldwright.chronicle.Chronicle;
@@ -151,6 +152,8 @@ final class ConflictCommand {
             case Chronicle.CAPTURE -> Component.literal(anchor + " captured by ").append(faction).append(" from ").append(from);
             case Chronicle.RAZE -> withBy(Component.literal(anchor + " of ").append(from).append(" razed"), knownActor, faction);
             case Chronicle.RECLAIM -> Component.literal("The ruins of " + anchor + " reclaimed by ").append(faction);
+            case Chronicle.UPGRADE -> Component.literal(anchor + " of ").append(faction).append(" grew into "
+                    + aTier(Chronicle.string(entry, "tier")));
             case Chronicle.ANCHOR_REMOVED -> Component.literal(anchor + " removed from the world");
             case Chronicle.CELLS_GAINED -> faction.append(" gained " + Chronicle.number(entry, "count") + " cell(s)");
             case Chronicle.CELLS_LOST -> faction.append(" lost " + Chronicle.number(entry, "count") + " cell(s)");
@@ -164,6 +167,14 @@ final class ConflictCommand {
         String who = causeName(server, Chronicle.string(entry, "cause"));
         if (who != null) line.append(Component.literal(" (" + who + ")").withStyle(ChatFormatting.DARK_GRAY));
         return line;
+    }
+
+    /** "an outpost". */
+    private static String aTier(String id) {
+        AnchorTier tier = id == null ? null : AnchorTier.byId(id);
+        if (tier == null) return "a bigger place";
+        String name = tier.id();
+        return ("aeiou".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
     }
 
     private static MutableComponent withBy(MutableComponent text, boolean known, MutableComponent faction) {

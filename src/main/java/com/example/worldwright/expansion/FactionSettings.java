@@ -21,11 +21,17 @@ import java.util.List;
  * temper. Every key is optional.
  *
  * @param likes  biome ids or tags (written with #) that score higher
- * @param avoids biome ids or tags that are used only when nothing else is left
+ * @param avoids  biome ids or tags that are used only when nothing else is left
+ * @param expands false to keep the faction from founding, upgrading or reclaiming anchors by itself
+ *                (for a faction that players run)
  */
-public record FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
-    /** No biome in particular, and steady. For a faction without a file. */
-    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY);
+public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands) {
+    /** No biome in particular, steady, and expanding. For a faction without a file. */
+    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true);
+
+    public FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
+        this(likes, avoids, temper, true);
+    }
 
     public boolean likes(Holder<Biome> biome) { return matches(likes, biome); }
     public boolean avoids(Holder<Biome> biome) { return matches(avoids, biome); }
@@ -72,7 +78,13 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
                 temper = Temper.STEADY;
             }
         }
-        return new FactionSettings(likes, avoids, temper);
+        boolean expands = true;
+        if (object.has("expands")) {
+            JsonElement value = object.get("expands");
+            if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) expands = value.getAsBoolean();
+            else problems.add("\"expands\" needs to be true or false");
+        }
+        return new FactionSettings(likes, avoids, temper, expands);
     }
 
     private static List<String> biomes(JsonObject biomes, String key, List<String> problems) {

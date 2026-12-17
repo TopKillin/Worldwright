@@ -43,6 +43,10 @@ public final class InfluencePass {
             if (anchor.state() == AnchorState.ACTIVE && anchor.owner() != null && anchor.strength() < anchor.tier().maxStrength) {
                 data.setStrength(anchor, anchor.strength() + anchor.tier().gainPerDay * gain);
             }
+            // How long it has been full, for upgrades.
+            boolean full = anchor.owner() != null && anchor.strength() >= anchor.tier().maxStrength;
+            if (!full) data.setFullSince(anchor, Anchor.NONE);
+            else if (anchor.fullSince() == Anchor.NONE) data.setFullSince(anchor, gameTime);
         }
 
         // 2. Projection

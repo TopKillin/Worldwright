@@ -99,6 +99,24 @@ public final class Conflicts {
         Territories.updateFallen(level.getServer(), by.id(), cause);
     }
 
+    /**
+     * Raises the anchor one tier, keeping its strength. A core is swapped for the new tier's core at once if its chunk
+     * is loaded, or else when it loads; until then the anchor is paper.
+     */
+    public static void upgrade(ServerLevel level, Anchor anchor, String cause) throws ConflictException {
+        notRuined(anchor);
+        if (anchor.owner() == null) throw new ConflictException(anchor.name() + " has no owner");
+        AnchorTier[] tiers = AnchorTier.values();
+        if (anchor.tier().ordinal() == tiers.length - 1) throw new ConflictException(anchor.name() + " is already a " + anchor.tier().displayName());
+        TerritoryData data = TerritoryData.get(level);
+        data.setTier(anchor, tiers[anchor.tier().ordinal() + 1]);
+        if (anchor.hasCore()) {
+            data.setPaper(anchor, true);
+            AnchorCores.buildCore(level, anchor);
+        }
+        log(level, Chronicle.UPGRADE, anchor, anchor.owner(), null, cause);
+    }
+
     /** Takes the anchor out of the world completely, as an admin would. Its history stays in the chronicle. */
     public static void remove(ServerLevel level, Anchor anchor, String cause) {
         TerritoryData data = TerritoryData.get(level);

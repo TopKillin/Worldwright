@@ -184,7 +184,8 @@ public final class WorldwrightCommand {
         source.sendSuccess(() -> Component.literal("  Strength " + Math.round(anchor.strength()) + "/" + Math.round(anchor.tier().maxStrength)
                 + "   Radius " + anchor.tier().radius + " cell(s)   State " + anchor.state().id()
                 + "   Cell " + CellPos.toString(data.cellOf(anchor.pos()))
-                + (anchor.hasCore() ? "" : "   (no core block)")).withStyle(ChatFormatting.GRAY), false);
+                + (anchor.paper() ? "   (paper: built when its chunks load)" : anchor.hasCore() ? "" : "   (no core block)"))
+                .withStyle(ChatFormatting.GRAY), false);
         return 1;
     }
 

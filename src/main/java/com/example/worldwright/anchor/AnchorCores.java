@@ -44,6 +44,8 @@ import java.util.Set;
 public final class AnchorCores {
     /** Anchors whose core went missing while their chunk was unloaded, waiting to be razed on the next tick. */
     private static final Set<Missing> MISSING = new LinkedHashSet<>();
+    /** Paper anchors with a core whose chunk just loaded, waiting for their core to be put right on the next tick. */
+    private static final Set<Missing> TO_BUILD = new LinkedHashSet<>();
     /** "cause" in the chronicle when a core was destroyed without a player breaking it (explosions, other mods). */
     public static final String DESTROYED = "destroyed";
     /** "cause" in the chronicle when a core was found missing as its chunk loaded. */
@@ -188,6 +190,10 @@ public final class AnchorCores {
         if (level.getServer().overworld() == null) return;
         ChunkPos chunkPos = chunk.getPos();
         for (Anchor anchor : TerritoryData.get(level).anchors()) {
+            if (anchor.paper()) {
+                if (anchor.hasCore() && new ChunkPos(anchor.pos()).equals(chunkPos)) TO_BUILD.add(new Missing(level.dimension(), anchor.pos()));
+                continue;
+            }
             if (!anchor.hasCore() || anchor.state() == AnchorState.RUINED || !new ChunkPos(anchor.pos()).equals(chunkPos)) continue;
             if (!(chunk.getBlockState(anchor.pos()).getBlock() instanceof AnchorCoreBlock)) {
                 MISSING.add(new Missing(level.dimension(), anchor.pos()));
@@ -198,8 +204,17 @@ public final class AnchorCores {
     /** Raze them outside of chunk loading, where it's safe to change things. */
     @SubscribeEvent
     static void tick(ServerTickEvent.Post event) {
-        if (MISSING.isEmpty()) return;
         MinecraftServer server = event.getServer();
+        if (!TO_BUILD.isEmpty()) {
+            List<Missing> work = new ArrayList<>(TO_BUILD);
+            TO_BUILD.clear();
+            for (Missing paper : work) {
+                ServerLevel level = server.getLevel(paper.dimension());
+                Anchor anchor = level == null ? null : TerritoryData.get(level).anchorAt(paper.pos());
+                if (anchor != null && anchor.paper()) buildCore(level, anchor);
+            }
+        }
+        if (MISSING.isEmpty()) return;
         List<Missing> work = new ArrayList<>(MISSING);
         MISSING.clear();
         for (Missing missing : work) {
@@ -216,8 +231,30 @@ public final class AnchorCores {
         }
     }
 
+    // ------------------------------------------------------------------ paper anchors with a core
+
+    /**
+     * Puts the core of a paper anchor right, if its chunk is loaded: a ruined core that a faction reclaimed, or the core
+     * of an anchor that went up a tier, becomes the core of its tier, and the anchor is no longer paper. If its core is
+     * gone, it has none any more, and stays paper until its structure is built. Returns whether the core was put right.
+     */
+    public static boolean buildCore(ServerLevel level, Anchor anchor) {
+        if (!anchor.paper() || !anchor.hasCore() || !level.isLoaded(anchor.pos())) return false;
+        TerritoryData data = TerritoryData.get(level);
+        Block block = level.getBlockState(anchor.pos()).getBlock();
+        if (!(block instanceof AnchorCoreBlock) && !(block instanceof RuinedCoreBlock)) {
+            data.setHasCore(anchor, false);
+            return false;
+        }
+        Block core = ModBlocks.CORES.get(anchor.tier()).get();
+        if (block != core) level.setBlock(anchor.pos(), core.defaultBlockState(), Block.UPDATE_ALL);
+        data.setPaper(anchor, false);
+        return true;
+    }
+
     @SubscribeEvent
     static void stopped(ServerStoppedEvent event) {
+        TO_BUILD.clear();
         MISSING.clear();
     }
 }

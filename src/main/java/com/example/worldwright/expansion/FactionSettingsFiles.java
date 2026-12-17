@@ -33,13 +33,16 @@ public final class FactionSettingsFiles {
                 "likes": ["minecraft:badlands", "#minecraft:is_savanna"],
                 "avoids": ["#minecraft:is_ocean", "minecraft:snowy_plains"]
               },
-              "temper": "aggressive"
+              "temper": "aggressive",
+              "expands": true
             }
 
             biomes.likes:  biome ids, or biome tags written with #. Land in these scores higher.
             biomes.avoids: the same. Land in these is used only when there's nowhere else.
             temper:        aggressive (settles toward its enemies), cautious (away from them),
                            or steady (doesn't care, the default).
+            expands:       false keeps the faction from founding, upgrading or reclaiming anchors
+                           by itself, for a faction that players run. True by default.
 
             A faction without a file likes no biome in particular and is steady.
             Reload with /ww roster reload.
