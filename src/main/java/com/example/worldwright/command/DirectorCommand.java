@@ -152,8 +152,10 @@ public final class DirectorCommand {
 
     private static int reload(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
-        List<String> problems = Rosters.load();
-        source.sendSuccess(() -> Component.literal("Rosters reloaded: " + Rosters.withFiles().size() + " faction file(s)"
+        List<String> problems = new java.util.ArrayList<>(Rosters.load());
+        problems.addAll(com.example.worldwright.expansion.FactionSettingsFiles.load());
+        source.sendSuccess(() -> Component.literal("Rosters reloaded: " + Rosters.withFiles().size() + " faction file(s), "
+                + com.example.worldwright.expansion.FactionSettingsFiles.withFiles().size() + " settings file(s)"
                 + (problems.isEmpty() ? "" : ", " + problems.size() + " problem(s)")), true);
         for (String problem : problems) source.sendSuccess(() -> Component.literal("  " + problem).withStyle(ChatFormatting.YELLOW), false);
         return problems.isEmpty() ? 1 : 0;

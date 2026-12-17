@@ -1,0 +1,97 @@
+package com.example.worldwright.expansion;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import net.minecraft.ResourceLocationException;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.biome.Biome;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One faction's settings file, config/worldwright/factions/&lt;faction&gt;.json: the biomes it likes and avoids, and its
+ * temper. Every key is optional.
+ *
+ * @param likes  biome ids or tags (written with #) that score higher
+ * @param avoids biome ids or tags that are used only when nothing else is left
+ */
+public record FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
+    /** No biome in particular, and steady. For a faction without a file. */
+    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY);
+
+    public boolean likes(Holder<Biome> biome) { return matches(likes, biome); }
+    public boolean avoids(Holder<Biome> biome) { return matches(avoids, biome); }
+
+    private static boolean matches(List<String> entries, Holder<Biome> biome) {
+        for (String entry : entries) {
+            if (entry.startsWith("#")) {
+                if (biome.is(TagKey.create(Registries.BIOME, ResourceLocation.parse(entry.substring(1))))) return true;
+            } else if (biome.is(ResourceKey.create(Registries.BIOME, ResourceLocation.parse(entry)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Reads a settings file. What's wrong goes into {@code problems}, and the rest is still used. */
+    public static FactionSettings parse(String json, List<String> problems) {
+        JsonElement root;
+        try {
+            root = JsonParser.parseString(json);
+        } catch (JsonParseException e) {
+            problems.add("not valid JSON: " + e.getMessage());
+            return DEFAULT;
+        }
+        if (!(root instanceof JsonObject object)) {
+            problems.add("needs to be a JSON object");
+            return DEFAULT;
+        }
+        List<String> likes = List.of(), avoids = List.of();
+        if (object.has("biomes")) {
+            if (object.get("biomes") instanceof JsonObject biomes) {
+                likes = biomes(biomes, "likes", problems);
+                avoids = biomes(biomes, "avoids", problems);
+            } else {
+                problems.add("\"biomes\" needs to be an object with \"likes\" and \"avoids\"");
+            }
+        }
+        Temper temper = Temper.STEADY;
+        if (object.has("temper")) {
+            String id = object.get("temper").isJsonPrimitive() ? object.get("temper").getAsString() : "";
+            temper = Temper.byId(id);
+            if (temper == null) {
+                problems.add("unknown temper \"" + id + "\" (aggressive, cautious or steady)");
+                temper = Temper.STEADY;
+            }
+        }
+        return new FactionSettings(likes, avoids, temper);
+    }
+
+    private static List<String> biomes(JsonObject biomes, String key, List<String> problems) {
+        if (!biomes.has(key)) return List.of();
+        if (!(biomes.get(key) instanceof JsonArray array)) {
+            problems.add("biomes." + key + " needs to be a list");
+            return List.of();
+        }
+        List<String> found = new ArrayList<>();
+        for (JsonElement element : array) {
+            String entry = element.isJsonPrimitive() ? element.getAsString() : "";
+            try {
+                ResourceLocation.parse(entry.startsWith("#") ? entry.substring(1) : entry);
+                if (entry.isEmpty() || entry.equals("#")) throw new ResourceLocationException("empty");
+                found.add(entry);
+            } catch (ResourceLocationException e) {
+                problems.add("biomes." + key + ": \"" + entry + "\" isn't a biome id or #tag");
+            }
+        }
+        return List.copyOf(found);
+    }
+}

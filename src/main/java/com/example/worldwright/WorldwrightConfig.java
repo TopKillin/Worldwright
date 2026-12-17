@@ -51,6 +51,11 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.IntValue RUIN_COUNT;
     public static final ModConfigSpec.DoubleValue LEADER_RETURN_DAYS;
 
+    public static final ModConfigSpec.DoubleValue ANCHOR_MIN_DISTANCE;
+    public static final ModConfigSpec.DoubleValue SPAWN_DISTANCE;
+    public static final ModConfigSpec.DoubleValue HOME_DISTANCE;
+    public static final ModConfigSpec.IntValue MAX_SLOPE;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("influence");
@@ -186,6 +191,21 @@ public final class WorldwrightConfig {
         LEADER_RETURN_DAYS = builder
                 .comment("In-game days before a faction's killed leader (rank 5) is back at its seat.")
                 .defineInRange("leader_return_days", 3.0, 0, 100);
+        builder.pop();
+
+        builder.push("expansion");
+        ANCHOR_MIN_DISTANCE = builder
+                .comment("Blocks a faction keeps between a new anchor and any other anchor.")
+                .defineInRange("anchor_min_distance", 96.0, 16, 1024);
+        SPAWN_DISTANCE = builder
+                .comment("Blocks a faction keeps between a new anchor and the world spawn.")
+                .defineInRange("spawn_distance", 256.0, 0, 4096);
+        HOME_DISTANCE = builder
+                .comment("Blocks a faction keeps between a new anchor and any player's bed or respawn point.")
+                .defineInRange("home_distance", 128.0, 0, 4096);
+        MAX_SLOPE = builder
+                .comment("The most the ground may rise or fall, in blocks, across a new anchor's spot (16 blocks each way).")
+                .defineInRange("max_slope", 6, 0, 64);
         builder.pop();
 
         builder.push("display");
