@@ -91,6 +91,12 @@ public final class Sieges {
         }
     }
 
+    /** Whether attackers are in an anchor's area right now. */
+    public static boolean underSiege(ServerLevel level, Anchor anchor) {
+        Siege siege = SIEGES.get(level.dimension().location() + "/" + anchor.id());
+        return siege != null && siege.faction() != null;
+    }
+
     @SubscribeEvent
     static void tick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();

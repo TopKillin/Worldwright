@@ -55,7 +55,8 @@ public final class WorldwrightCommand {
         event.getDispatcher().register(Commands.literal("ww").then(faction()).then(anchor())
                 .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.borders()).then(TerritoryCommand.sim())
                 .then(ConflictCommand.raid()).then(ConflictCommand.capture()).then(ConflictCommand.raze()).then(ConflictCommand.reclaim())
-                .then(ConflictCommand.history()).then(PledgeCommand.pledge()));
+                .then(ConflictCommand.history()).then(PledgeCommand.pledge())
+                .then(DirectorCommand.director()).then(DirectorCommand.roster()));
     }
 
     // ------------------------------------------------------------------ /ww faction

@@ -16,7 +16,9 @@ import org.slf4j.Logger;
  *  - anchor/     anchor tiers and states, conflict events, the core blocks, and capturing by holding an area
  *  - chronicle/  the history log, one JSON line per event
  *  - command/    /ww
- * Still to come: link/ (Mobwright and MagicSpellsNeo, both optional), client/ (border titles and the border overlay).
+ *  - link/       Mobwright, optional
+ *  - client/     border titles and the border overlay
+ *  - director/   M2: rosters, the faction director that spawns each faction's mobs, and holding back ordinary spawns
  */
 @Mod(WorldwrightMod.MODID)
 public class WorldwrightMod {

@@ -33,6 +33,23 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.IntValue RAZE_REPUTATION;
     public static final ModConfigSpec.IntValue DEFEND_REPUTATION;
 
+    public static final ModConfigSpec.BooleanValue DIRECTOR;
+    public static final ModConfigSpec.BooleanValue HOLD_BACK_MONSTERS;
+    public static final ModConfigSpec.IntValue DIRECTOR_INTERVAL;
+    public static final ModConfigSpec.IntValue MAX_SPAWNS_PER_PASS;
+    public static final ModConfigSpec.DoubleValue DIRECTOR_RANGE;
+    public static final ModConfigSpec.DoubleValue MIN_PLAYER_DISTANCE;
+    public static final ModConfigSpec.DoubleValue GARRISON_PER_STRENGTH;
+    public static final ModConfigSpec.IntValue MAX_GARRISON;
+    public static final ModConfigSpec.DoubleValue PATROL_PER_STRENGTH;
+    public static final ModConfigSpec.IntValue MAX_PATROL;
+    public static final ModConfigSpec.BooleanValue DIRECTOR_RAIDS;
+    public static final ModConfigSpec.DoubleValue RAID_RANGE;
+    public static final ModConfigSpec.DoubleValue RAID_MIN_STRENGTH;
+    public static final ModConfigSpec.IntValue RAID_PARTY_MAX;
+    public static final ModConfigSpec.DoubleValue RAID_INTERVAL_DAYS;
+    public static final ModConfigSpec.IntValue RUIN_COUNT;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("influence");
@@ -109,6 +126,60 @@ public final class WorldwrightConfig {
         DEFEND_REPUTATION = builder
                 .comment("The same for being there when a siege of its anchor fails.")
                 .defineInRange("defend_reputation", 5, -200, 200);
+        builder.pop();
+
+        builder.push("director");
+        DIRECTOR = builder
+                .comment("If Mobwright is installed: spawn each faction's own mobs and NPCs on its land, from its roster",
+                        "(config/worldwright/rosters/<faction>.json, or every Mobwright mob and NPC of that faction).")
+                .define("enabled", true);
+        HOLD_BACK_MONSTERS = builder
+                .comment("Keep hostile mobs from spawning by themselves in cells a faction owns and that aren't contested.",
+                        "Covers the game's own spawns, and Mobwright's natural spawn rules when its version supports it.")
+                .define("hold_back_monsters", true);
+        DIRECTOR_INTERVAL = builder
+                .comment("Ticks between director passes. 400 = 20 seconds.")
+                .defineInRange("pass_interval", 400, 20, 72000);
+        MAX_SPAWNS_PER_PASS = builder
+                .comment("The most mobs and NPCs one pass brings in, over the whole server.")
+                .defineInRange("max_spawns_per_pass", 8, 0, 200);
+        DIRECTOR_RANGE = builder
+                .comment("Blocks around each player where the director looks after anchors.")
+                .defineInRange("range", 64.0, 16, 256);
+        MIN_PLAYER_DISTANCE = builder
+                .comment("Patrols and raiders appear at least this many blocks from every player.",
+                        "Guards, residents and ruin mobs appear by their core, at least 10 blocks from every player.")
+                .defineInRange("min_player_distance", 24.0, 10, 128);
+        GARRISON_PER_STRENGTH = builder
+                .comment("An anchor keeps one guard for every this much strength.")
+                .defineInRange("garrison_per_strength", 20.0, 1, 100);
+        MAX_GARRISON = builder
+                .comment("The most guards one anchor keeps.")
+                .defineInRange("max_garrison", 5, 0, 50);
+        PATROL_PER_STRENGTH = builder
+                .comment("An anchor sends out one patrol for every this much strength.")
+                .defineInRange("patrol_per_strength", 25.0, 1, 100);
+        MAX_PATROL = builder
+                .comment("The most patrols out from one anchor at a time.")
+                .defineInRange("max_patrol", 4, 0, 50);
+        DIRECTOR_RAIDS = builder
+                .comment("Whether factions send raiding parties to enemy cores near players.")
+                .define("raids", true);
+        RAID_RANGE = builder
+                .comment("Blocks an anchor's raiding party travels at most, to the core it raids.")
+                .defineInRange("raid_range", 256.0, 32, 2048);
+        RAID_MIN_STRENGTH = builder
+                .comment("Strength an anchor needs before it sends raiders.")
+                .defineInRange("raid_min_strength", 40.0, 0, 100);
+        RAID_PARTY_MAX = builder
+                .comment("The most raiders in one party. Parties are 2 or more, more for stronger anchors.")
+                .defineInRange("raid_party_max", 5, 2, 20);
+        RAID_INTERVAL_DAYS = builder
+                .comment("In-game days between two raiding parties from the same anchor.")
+                .defineInRange("raid_interval_days", 1.0, 0, 365);
+        RUIN_COUNT = builder
+                .comment("Mobs from the ruin roster (config/worldwright/ruins.json) around each ruined anchor, at night or when a player is close.")
+                .defineInRange("ruin_count", 3, 0, 50);
         builder.pop();
 
         builder.push("display");

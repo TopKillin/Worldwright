@@ -8,13 +8,19 @@ import com.example.worldwright.chronicle.Chronicle;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.territory.Territories;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -25,11 +31,15 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import javax.annotation.Nullable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 
 /**
  * Worldwright's side of Mobwright, used only if Mobwright is installed:
@@ -39,6 +49,8 @@ import java.util.UUID;
  *     <li>Mobwright mobs and NPCs count as attackers and defenders when an anchor's area is held ({@link Sieges}).</li>
  *     <li>Pledging to a Mobwright faction needs friendly standing with it.</li>
  *     <li>Capturing or razing a Mobwright faction's anchor costs reputation with it; defending one earns some.</li>
+ *     <li>The director spawns Mobwright mobs and NPCs for their factions, and asks Mobwright to hold back its own
+ *     hostile spawns in owned land.</li>
  * </ul>
  * Like Mobwright's own link to MagicSpells, this finds Mobwright's code by name while the game runs, so neither mod
  * needs the other to build or run. If Mobwright renames something used here, the link turns itself off and says so.
@@ -60,6 +72,16 @@ public final class MobwrightLink {
     private final Method change;        // Factions.change(ServerPlayer, Faction, int)
     private final Method id;            // Faction.id()
     private final Method name;          // Faction.name(): Component
+    private final Method mobDefinitions; // Mobs.definitions(): Map<String, MobDefinition>
+    private final Method npcDefinitions; // Mobs.npcs(): Map<String, NpcDefinition>
+    private final Method mobFaction;    // MobDefinition.faction(): String
+    private final Method npcFaction;    // NpcDefinition.faction(): String
+    private final Method npcRole;       // NpcDefinition.role(): Role
+    private final Method spawnAny;      // Mobs.spawnAny(ServerLevel, String, Vec3, float): Mob
+    private final Method placeNpc;      // NpcEntity.place(ServerLevel, NpcDefinition, Vec3, float): NpcEntity
+    private final Method baseOf;        // Mobs.baseOf(String): EntityType
+    /** SpawnGuards.add(BiPredicate): only in Mobwright versions that have it. */
+    @Nullable private final Method addGuard;
 
     /** Mobwright ids Worldwright can't use, so the warning shows once each. */
     private final Set<String> skipped = new HashSet<>();
@@ -75,6 +97,23 @@ public final class MobwrightLink {
         change = factionsClass.getMethod("change", ServerPlayer.class, faction, int.class);
         id = faction.getMethod("id");
         name = faction.getMethod("name");
+        Class<?> mobDefinition = Class.forName(PACKAGE + "mob.MobDefinition");
+        Class<?> npcDefinition = Class.forName(PACKAGE + "npc.NpcDefinition");
+        mobDefinitions = mobs.getMethod("definitions");
+        npcDefinitions = mobs.getMethod("npcs");
+        mobFaction = mobDefinition.getMethod("faction");
+        npcFaction = npcDefinition.getMethod("faction");
+        npcRole = npcDefinition.getMethod("role");
+        spawnAny = mobs.getMethod("spawnAny", ServerLevel.class, String.class, Vec3.class, float.class);
+        placeNpc = Class.forName(PACKAGE + "npc.NpcEntity").getMethod("place", ServerLevel.class, npcDefinition, Vec3.class, float.class);
+        baseOf = mobs.getMethod("baseOf", String.class);
+        Method guard;
+        try {
+            guard = Class.forName(PACKAGE + "spawning.SpawnGuards").getMethod("add", BiPredicate.class);
+        } catch (ReflectiveOperationException e) {
+            guard = null;
+        }
+        addGuard = guard;
     }
 
     @Nullable
@@ -169,6 +208,81 @@ public final class MobwrightLink {
         if (INSTANCE == null || amount == 0 || faction.source() != Faction.Source.MOBWRIGHT) return;
         Object mob = INSTANCE.find(faction.id());
         if (mob != null) INSTANCE.callStatic(INSTANCE.change, player, mob, amount);
+    }
+
+    // ------------------------------------------------------------------ mobs and NPCs, for the director
+
+    /**
+     * One of Mobwright's mobs or NPCs that belongs to a faction.
+     *
+     * @param role an NPC's role ("guard", "trader", "worker", "follower"), or null for none and for mobs
+     */
+    public record Member(String id, String faction, boolean npc, @Nullable String role) {}
+
+    /** Every Mobwright mob and NPC that belongs to a faction. Empty without Mobwright. */
+    public static List<Member> members() {
+        List<Member> members = new ArrayList<>();
+        if (INSTANCE == null) return members;
+        if (INSTANCE.callStatic(INSTANCE.mobDefinitions) instanceof Map<?, ?> mobs) {
+            for (Map.Entry<?, ?> entry : mobs.entrySet()) {
+                if (INSTANCE.callOn(entry.getValue(), INSTANCE.mobFaction) instanceof String faction)
+                    members.add(new Member((String) entry.getKey(), faction, false, null));
+            }
+        }
+        if (INSTANCE.callStatic(INSTANCE.npcDefinitions) instanceof Map<?, ?> npcs) {
+            for (Map.Entry<?, ?> entry : npcs.entrySet()) {
+                if (!(INSTANCE.callOn(entry.getValue(), INSTANCE.npcFaction) instanceof String faction)) continue;
+                Object role = INSTANCE.callOn(entry.getValue(), INSTANCE.npcRole);
+                // Roles are records named after their job: Guard, Trader, Worker, Follower.
+                String roleName = role == null ? null : role.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+                members.add(new Member((String) entry.getKey(), faction, true, roleName));
+            }
+        }
+        return members;
+    }
+
+    /** Whether Mobwright has a mob or NPC with this id. False without Mobwright. */
+    public static boolean knows(String id) {
+        if (INSTANCE == null) return false;
+        return INSTANCE.callStatic(INSTANCE.mobDefinitions) instanceof Map<?, ?> mobs && mobs.containsKey(id)
+                || INSTANCE.callStatic(INSTANCE.npcDefinitions) instanceof Map<?, ?> npcs && npcs.containsKey(id);
+    }
+
+    /**
+     * Brings in a Mobwright mob or NPC, or an ordinary mob by its id ("minecraft:zombie"). Null without Mobwright,
+     * for an unknown id, or if the game refused.
+     */
+    @Nullable
+    public static Entity spawn(ServerLevel level, String id, Vec3 position, float yaw) {
+        if (INSTANCE == null) return null;
+        if (INSTANCE.callStatic(INSTANCE.npcDefinitions) instanceof Map<?, ?> npcs && npcs.get(id) != null)
+            return (Entity) INSTANCE.callStatic(INSTANCE.placeNpc, level, npcs.get(id), position, yaw);
+        return (Entity) INSTANCE.callStatic(INSTANCE.spawnAny, level, id, position, yaw);
+    }
+
+    /**
+     * The ordinary mob behind a Mobwright mob, or an ordinary mob's own type. Null for NPCs and unknown ids.
+     * Works without Mobwright too, for ordinary ids.
+     */
+    @Nullable
+    public static EntityType<?> baseOf(String id) {
+        if (INSTANCE != null) {
+            if (INSTANCE.callStatic(INSTANCE.npcDefinitions) instanceof Map<?, ?> npcs && npcs.containsKey(id)) return null;
+            return (EntityType<?>) INSTANCE.callStatic(INSTANCE.baseOf, id);
+        }
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        return key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
+    }
+
+    /**
+     * Asks Mobwright to hold back its natural hostile spawns wherever {@code guard} says so.
+     *
+     * @return false without Mobwright, or with a Mobwright version that can't do this
+     */
+    public static boolean addSpawnGuard(BiPredicate<ServerLevel, BlockPos> guard) {
+        if (INSTANCE == null || INSTANCE.addGuard == null) return false;
+        INSTANCE.callStatic(INSTANCE.addGuard, guard);
+        return true;
     }
 
     // ------------------------------------------------------------------ events
