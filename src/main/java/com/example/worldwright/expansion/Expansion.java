@@ -129,10 +129,10 @@ public final class Expansion {
                 try {
                     Conflicts.reclaim(level, ruin, faction, CAUSE);
                     pay(data, standing.anchors(), rules.reclaimCost(), rules.keepStrength());
-                    if (ruin.hasCore()) {
-                        data.setPaper(ruin, true);
-                        AnchorCores.buildCore(level, ruin);
-                    }
+                    // A ruin needs rebuilding: its core is put right when its chunk loads, or the whole place is built
+                    // there if it has no core left.
+                    data.setPaper(ruin, true);
+                    if (ruin.hasCore()) AnchorCores.buildCore(level, ruin);
                     return new Outcome(faction, Kind.RECLAIM, ruin, rules.reclaimCost(), "reclaimed " + ruin.name());
                 } catch (Conflicts.ConflictException e) {
                     // Not a ruin after all; go on.
@@ -213,8 +213,8 @@ public final class Expansion {
     }
 
     /**
-     * The nearest ruin within reach of the faction's anchors, away from players' homes and not in another faction's
-     * land. Null if there is none.
+     * The nearest ruin within reach of the faction's anchors, away from players' homes, not in another faction's land
+     * and not right next to a standing anchor (it would add no land). Null if there is none.
      */
     @Nullable
     static Anchor nearestRuin(ServerLevel level, Faction faction, List<Anchor> own, ExpansionRules rules) {
@@ -222,8 +222,11 @@ public final class Expansion {
         List<BlockPos> homes = Homes.get(level.getServer()).in(level.dimension());
         Anchor best = null;
         double bestDistance = Double.MAX_VALUE;
+        List<BlockPos> standing = data.anchors().stream().filter(anchor -> anchor.state() != AnchorState.RUINED)
+                .map(Anchor::pos).toList();
         for (Anchor ruin : data.anchors()) {
             if (ruin.state() != AnchorState.RUINED) continue;
+            if (standing.stream().anyMatch(pos -> Sites.horizontal(pos, ruin.pos()) < rules.anchorMinDistance())) continue;
             Cell cell = data.cellAt(ruin.pos());
             if (cell != null && cell.controller() != Cell.NOBODY && cell.controller() != faction.index()) continue;
             if (homes.stream().anyMatch(home -> Sites.horizontal(home, ruin.pos()) < rules.homeDistance())) continue;

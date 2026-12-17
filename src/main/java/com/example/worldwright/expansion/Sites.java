@@ -52,12 +52,21 @@ public final class Sites {
 
     /** The best place for a new camp of {@code faction}, or null if there is none. */
     public static Site best(ServerLevel level, Faction faction, Land land) {
-        List<Site> sites = rank(level, faction, land);
+        List<Site> sites = rank(level, faction, land, 1);
         return sites.isEmpty() ? null : sites.getFirst();
     }
 
-    /** Every place a new camp of {@code faction} could go, best first. */
+    /** Every place a new camp of {@code faction} could go, best first. Slow on real land: it reads the ground everywhere. */
     public static List<Site> rank(ServerLevel level, Faction faction, Land land) {
+        return rank(level, faction, land, Integer.MAX_VALUE);
+    }
+
+    /**
+     * The best {@code limit} places for a new camp of {@code faction}, best first. Places are looked at closely (their
+     * ground, which is slow to read) in order of what they could score without it, and the search stops once no place
+     * left could make the list.
+     */
+    public static List<Site> rank(ServerLevel level, Faction faction, Land land, int limit) {
         TerritoryData data = TerritoryData.get(level);
         FactionRegistry registry = FactionRegistry.get(level.getServer());
         FactionSettings settings = FactionSettingsFiles.of(faction.id());
@@ -81,43 +90,65 @@ public final class Sites {
         BlockPos spawn = level.getSharedSpawnPos();
 
         // Cells the faction owns or reaches, and the cells around them; the unowned ones are looked at below.
-        LongSet candidates = new LongLinkedOpenHashSet();
+        LongSet cells = new LongLinkedOpenHashSet();
         for (Long2ObjectMap.Entry<Cell> entry : data.cells().long2ObjectEntrySet()) {
             Cell cell = entry.getValue();
             if (cell.controller() != faction.index() && cell.influence(faction.index()) <= 0) continue;
             int x = CellPos.x(entry.getLongKey()), z = CellPos.z(entry.getLongKey());
             for (int dx = -1; dx <= 1; dx++)
-                for (int dz = -1; dz <= 1; dz++) candidates.add(CellPos.pack(x + dx, z + dz));
+                for (int dz = -1; dz <= 1; dz++) cells.add(CellPos.pack(x + dx, z + dz));
         }
 
-        List<Site> sites = new ArrayList<>();
-        for (long packed : candidates) {
+        // What each cell could score at best, everything but its ground.
+        List<Candidate> candidates = new ArrayList<>();
+        for (long packed : cells) {
             Cell cell = data.cell(packed);
             if (cell != null && (cell.controller() != Cell.NOBODY || cell.contested())) continue;
             int cx = CellPos.x(packed), cz = CellPos.z(packed);
-            BlockPos spot = spot(land, cx * size + size / 2, cz * size + size / 2, rules);
+            int x = cx * size + size / 2, z = cz * size + size / 2;
+            BlockPos middle = new BlockPos(x, 0, z);
+            // A spot is at most 16 blocks from the middle, so these can be left out before reading any ground.
+            if (near(all, middle, rules.anchorMinDistance() - STEP) || near(homes, middle, rules.homeDistance() - STEP)
+                    || horizontal(spawn, middle) < rules.spawnDistance() - STEP) continue;
+            float influence = cell == null ? 0 : cell.influence(faction.index());
+            double base = REACH * Math.min(1, influence / threshold) + (nextToLand(data, cx, cz, faction.index()) ? NEXT_TO_LAND : 0);
+            Holder<Biome> rough = land.roughBiome(x, z);
+            double bound = base + (settings.likes(rough) ? LIKED : 0) + temper(settings, enemies, middle);
+            candidates.add(new Candidate(packed, x, z, base, bound, settings.avoids(rough)));
+        }
+        candidates.sort(Comparator.comparing(Candidate::avoided).thenComparing(Comparator.comparingDouble(Candidate::bound).reversed()));
+
+        Comparator<Site> best = Comparator.comparing(Site::avoided).thenComparing(Comparator.comparingDouble(Site::score).reversed())
+                .thenComparingDouble(site -> nearest(own, site.pos()));
+        List<Site> sites = new ArrayList<>();
+        for (Candidate candidate : candidates) {
+            if (sites.size() >= limit) {
+                Site last = sites.get(limit - 1);
+                // Sorted, so no place after this one could beat the last on the list either.
+                if (candidate.avoided() && !last.avoided() || candidate.avoided() == last.avoided() && candidate.bound() < last.score()) break;
+            }
+            BlockPos spot = spot(land, candidate.x(), candidate.z(), rules);
             if (spot == null) continue;
             if (near(all, spot, rules.anchorMinDistance()) || near(homes, spot, rules.homeDistance())
                     || horizontal(spawn, spot) < rules.spawnDistance()) continue;
-
-            double score = 0;
-            float influence = cell == null ? 0 : cell.influence(faction.index());
-            score += REACH * Math.min(1, influence / threshold);
-            if (nextToLand(data, cx, cz, faction.index())) score += NEXT_TO_LAND;
             Holder<Biome> biome = land.biome(spot.getX(), spot.getZ());
-            if (settings.likes(biome)) score += LIKED;
-            if (!enemies.isEmpty() && settings.temper() != Temper.STEADY) {
-                double far = Math.min(1, nearest(enemies, spot) / TEMPER_REACH);
-                score += TEMPER * (settings.temper() == Temper.AGGRESSIVE ? 1 - far : far);
-            }
-            score -= SLOPE * slope(land, spot.getX(), spot.getZ());
+            double score = candidate.base() + (settings.likes(biome) ? LIKED : 0) + temper(settings, enemies, spot)
+                    - SLOPE * slope(land, spot.getX(), spot.getZ());
             String name = biome.unwrapKey().map(key -> key.location().toString()).orElse("?");
-            sites.add(new Site(spot, packed, score, settings.avoids(biome), name));
+            sites.add(new Site(spot, candidate.cell(), score, settings.avoids(biome), name));
+            sites.sort(best);
         }
-        // Avoided biomes last; then the best score; then, on a tie, nearest to the faction's own land.
-        sites.sort(Comparator.comparing(Site::avoided).thenComparing(Comparator.comparingDouble(Site::score).reversed())
-                .thenComparingDouble(site -> nearest(own, site.pos())));
-        return sites;
+        return sites.size() > limit ? List.copyOf(sites.subList(0, limit)) : sites;
+    }
+
+    /** A cell to look at: what it scores apart from its biome, temper and ground, and the most it could score. */
+    private record Candidate(long cell, int x, int z, double base, double bound, boolean avoided) {}
+
+    /** Points for temper: toward the nearest enemy anchor if aggressive, away if cautious. */
+    private static double temper(FactionSettings settings, List<BlockPos> enemies, BlockPos spot) {
+        if (enemies.isEmpty() || settings.temper() == Temper.STEADY) return 0;
+        double far = Math.min(1, nearest(enemies, spot) / TEMPER_REACH);
+        return TEMPER * (settings.temper() == Temper.AGGRESSIVE ? 1 - far : far);
     }
 
     /** The middle of the cell, or else a spot 16 blocks off it, that is dry and flat enough. Null if none is. */

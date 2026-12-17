@@ -68,6 +68,10 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue UPGRADE_COST_FORTRESS;
     public static final ModConfigSpec.DoubleValue UPGRADE_COST_CAPITAL;
     public static final ModConfigSpec.DoubleValue WAR_DAYS;
+    public static final ModConfigSpec.BooleanValue SEATS;
+    public static final ModConfigSpec.DoubleValue SEAT_DISTANCE;
+    public static final ModConfigSpec.DoubleValue SEAT_RANGE;
+    public static final ModConfigSpec.DoubleValue SEAT_STRENGTH;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -251,6 +255,19 @@ public final class WorldwrightConfig {
         WAR_DAYS = builder
                 .comment("A faction that lost an anchor within this many in-game days, or has one raided now, is losing a war and doesn't expand.")
                 .defineInRange("war_days", 3.0, 0, 100);
+        SEATS = builder
+                .comment("Every faction gets a seat, a village in the Overworld, when the world is created or the faction is new.",
+                        "Factions that already hold land need none. Off by itself, or with expansion.")
+                .define("seats", true);
+        SEAT_DISTANCE = builder
+                .comment("Blocks between one faction's seat and another's.")
+                .defineInRange("seat_distance", 768.0, 0, 16384);
+        SEAT_RANGE = builder
+                .comment("The farthest from the world spawn, in blocks, that seats are looked for.")
+                .defineInRange("seat_range", 2048.0, 64, 30000000);
+        SEAT_STRENGTH = builder
+                .comment("The strength a new seat starts with (a village's most is 80).")
+                .defineInRange("seat_strength", 40.0, 0, 100);
         builder.pop();
 
         builder.push("display");

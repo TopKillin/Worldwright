@@ -24,13 +24,18 @@ import java.util.List;
  * @param avoids  biome ids or tags that are used only when nothing else is left
  * @param expands false to keep the faction from founding, upgrading or reclaiming anchors by itself
  *                (for a faction that players run)
+ * @param seat    false to found no seat for the faction
  */
-public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands) {
-    /** No biome in particular, steady, and expanding. For a faction without a file. */
-    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true);
+public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat) {
+    /** No biome in particular, steady, expanding and with a seat. For a faction without a file. */
+    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true, true);
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
-        this(likes, avoids, temper, true);
+        this(likes, avoids, temper, true, true);
+    }
+
+    public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands) {
+        this(likes, avoids, temper, expands, true);
     }
 
     public boolean likes(Holder<Biome> biome) { return matches(likes, biome); }
@@ -78,13 +83,18 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
                 temper = Temper.STEADY;
             }
         }
-        boolean expands = true;
-        if (object.has("expands")) {
-            JsonElement value = object.get("expands");
-            if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) expands = value.getAsBoolean();
-            else problems.add("\"expands\" needs to be true or false");
-        }
-        return new FactionSettings(likes, avoids, temper, expands);
+        boolean expands = flag(object, "expands", problems);
+        boolean seat = flag(object, "seat", problems);
+        return new FactionSettings(likes, avoids, temper, expands, seat);
+    }
+
+    /** A true-or-false key, true when it's missing or wrong. */
+    private static boolean flag(JsonObject object, String key, List<String> problems) {
+        if (!object.has(key)) return true;
+        JsonElement value = object.get(key);
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) return value.getAsBoolean();
+        problems.add("\"" + key + "\" needs to be true or false");
+        return true;
     }
 
     private static List<String> biomes(JsonObject biomes, String key, List<String> problems) {

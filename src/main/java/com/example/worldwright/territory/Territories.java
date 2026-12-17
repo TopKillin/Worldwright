@@ -2,6 +2,7 @@ package com.example.worldwright.territory;
 
 import com.example.worldwright.anchor.ConflictRules;
 import com.example.worldwright.chronicle.Chronicle;
+import com.example.worldwright.expansion.SeatData;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import net.minecraft.server.MinecraftServer;
@@ -35,6 +36,7 @@ public final class Territories {
         int ruined = 0;
         for (ServerLevel level : server.getAllLevels()) ruined += TerritoryData.get(level).forgetFaction(faction.id(), faction.index());
         FactionRegistry.get(server).remove(faction.id());
+        SeatData.get(server).forget(faction.id());
         ServerLevel overworld = server.overworld();
         Chronicle.write(overworld, Chronicle.entry(overworld, Chronicle.FACTION_REMOVED).faction(faction.id())
                 .number("ruined", ruined).cause(cause));

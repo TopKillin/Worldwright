@@ -12,4 +12,12 @@ public interface Land {
 
     /** Whether the spot is under water. */
     boolean water(int x, int z);
+
+    /**
+     * The biome, perhaps without knowing the height first, so it can be cheaper than {@link #biome}. Searches use it
+     * to decide which places are worth a closer look.
+     */
+    default Holder<Biome> roughBiome(int x, int z) {
+        return biome(x, z);
+    }
 }

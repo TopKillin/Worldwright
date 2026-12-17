@@ -34,7 +34,8 @@ public final class FactionSettingsFiles {
                 "avoids": ["#minecraft:is_ocean", "minecraft:snowy_plains"]
               },
               "temper": "aggressive",
-              "expands": true
+              "expands": true,
+              "seat": true
             }
 
             biomes.likes:  biome ids, or biome tags written with #. Land in these scores higher.
@@ -43,6 +44,8 @@ public final class FactionSettingsFiles {
                            or steady (doesn't care, the default).
             expands:       false keeps the faction from founding, upgrading or reclaiming anchors
                            by itself, for a faction that players run. True by default.
+            seat:          false gives the faction no seat (its first village) when it is new.
+                           True by default.
 
             A faction without a file likes no biome in particular and is steady.
             Reload with /ww roster reload.

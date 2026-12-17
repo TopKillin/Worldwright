@@ -8,9 +8,12 @@ import com.example.worldwright.expansion.ExpansionRules;
 import com.example.worldwright.expansion.FactionSettings;
 import com.example.worldwright.expansion.FactionSettingsFiles;
 import com.example.worldwright.expansion.GeneratedLand;
+import com.example.worldwright.expansion.SeatData;
+import com.example.worldwright.expansion.Seats;
 import com.example.worldwright.expansion.Sites;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
+import com.example.worldwright.territory.TerritoryData;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -42,6 +45,10 @@ final class ExpansionCommand {
                         .executes(context -> turn(context, null))
                         .then(Commands.argument("faction", StringArgumentType.word()).suggests(WorldwrightCommand.FACTIONS)
                                 .executes(context -> turn(context, StringArgumentType.getString(context, "faction")))))
+                .then(Commands.literal("seat")
+                        .then(Commands.argument("faction", StringArgumentType.word()).suggests(WorldwrightCommand.FACTIONS)
+                                .executes(context -> seat(context, false))
+                                .then(Commands.literal("found").executes(context -> seat(context, true)))))
                 .then(Commands.literal("status")
                         .then(Commands.argument("faction", StringArgumentType.word()).suggests(WorldwrightCommand.FACTIONS)
                                 .executes(ExpansionCommand::status)));
@@ -73,6 +80,49 @@ final class ExpansionCommand {
             source.sendSuccess(() -> line, true);
         }
         return done;
+    }
+
+    /** The best places for the faction's seat in the Overworld, or, with "found", founds it there now. */
+    private static int seat(CommandContext<CommandSourceStack> context, boolean found) {
+        CommandSourceStack source = context.getSource();
+        String id = StringArgumentType.getString(context, "faction");
+        Faction faction = FactionRegistry.get(source.getServer()).get(id);
+        if (faction == null) {
+            source.sendFailure(Component.literal("No faction \"" + id + "\""));
+            return 0;
+        }
+        ServerLevel level = source.getServer().overworld();
+        if (found) {
+            Anchor seat = Seats.found(level, faction, new GeneratedLand(level));
+            if (seat == null) {
+                source.sendFailure(Component.literal("Found no place for the seat of " + faction.name()));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("Founded ").append(goTo(seat.name(), seat.pos())), true);
+            return 1;
+        }
+        List<Seats.Site> sites = Seats.rank(level, faction, new GeneratedLand(level), 5);
+        SeatData seats = SeatData.get(source.getServer());
+        String seatId = seats.seat(faction.id());
+        Anchor current = seatId == null ? null : TerritoryData.get(level).anchor(seatId);
+        source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(current != null ? ": seat is " + current.name()
+                + " at " + current.pos().toShortString() : seats.done(faction.id()) ? ": needs no seat" : ": no seat yet")), false);
+        source.sendSuccess(() -> Component.literal("  The best " + sites.size() + " place(s) for a seat in the Overworld:").withStyle(ChatFormatting.GRAY), false);
+        for (Seats.Site site : sites) {
+            Component line = Component.literal("  ").append(goTo(site.pos().getX() + " " + site.pos().getY() + " " + site.pos().getZ(), site.pos()))
+                    .append(Component.literal("  score " + String.format(Locale.ROOT, "%.0f", site.score()) + "  " + site.biome()
+                            + (site.avoided() ? "  (avoided)" : "")).withStyle(ChatFormatting.GRAY));
+            source.sendSuccess(() -> line, false);
+        }
+        return sites.size();
+    }
+
+    /** Text that suggests a /tp there when clicked. */
+    private static Component goTo(String text, BlockPos pos) {
+        String where = pos.getX() + " " + pos.getY() + " " + pos.getZ();
+        return Component.literal(text).withStyle(style -> style.withColor(ChatFormatting.AQUA)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/tp @s " + where))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to go there"))));
     }
 
     /** Where a faction stands for expansion, and when the next turn is. */
@@ -124,9 +174,9 @@ final class ExpansionCommand {
             source.sendFailure(Component.literal("No faction \"" + id + "\""));
             return 0;
         }
-        List<Sites.Site> sites = Sites.rank(source.getLevel(), faction, new GeneratedLand(source.getLevel()));
+        List<Sites.Site> sites = Sites.rank(source.getLevel(), faction, new GeneratedLand(source.getLevel()), count);
         FactionSettings settings = FactionSettingsFiles.of(faction.id());
-        source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(": " + sites.size() + " place(s) for a new camp ("
+        source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(": the best " + sites.size() + " place(s) for a new camp ("
                 + settings.temper().id() + (settings.likes().isEmpty() ? "" : ", likes " + String.join(" ", settings.likes()))
                 + (settings.avoids().isEmpty() ? "" : ", avoids " + String.join(" ", settings.avoids())) + ")")), false);
         if (sites.isEmpty()) {
@@ -134,7 +184,7 @@ final class ExpansionCommand {
                     .withStyle(ChatFormatting.GRAY), false);
             return 0;
         }
-        for (Sites.Site site : sites.subList(0, Math.min(count, sites.size()))) {
+        for (Sites.Site site : sites) {
             BlockPos pos = site.pos();
             String where = pos.getX() + " " + pos.getY() + " " + pos.getZ();
             Component line = Component.literal("  " + where).withStyle(style -> style.withColor(ChatFormatting.AQUA)

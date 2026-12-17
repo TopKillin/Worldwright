@@ -187,4 +187,25 @@ class SitesTest {
             assertFalse(level.hasChunk(x >> 4, z >> 4), "nothing was generated");
         });
     }
+
+    @Test
+    void aShortListIsTheTopOfTheFullOneAndReadsLessGround(MinecraftServer server) {
+        withCamp(server, "site_limit", (level, faction, camp) -> {
+            Holder<Biome> plains = biome(level, Biomes.PLAINS), desert = biome(level, Biomes.DESERT);
+            FactionSettingsFiles.override(faction.id(), new FactionSettings(List.of("minecraft:desert"), List.of(), Temper.STEADY));
+            int[] reads = {0};
+            // A liked desert to the east, plains elsewhere, all flat.
+            FakeLand land = new FakeLand((x, z) -> x > CENTER.getX() + 64 ? desert : plains, (x, z) -> false, (x, z) -> {
+                reads[0]++;
+                return 64;
+            });
+            List<Sites.Site> all = Sites.rank(level, faction, land);
+            int readsAll = reads[0];
+            reads[0] = 0;
+            List<Sites.Site> top = Sites.rank(level, faction, land, 3);
+            assertEquals(3, top.size());
+            for (int i = 0; i < 3; i++) assertEquals(all.get(i).score(), top.get(i).score(), 1e-9, "same scores in the same order");
+            assertTrue(reads[0] < readsAll, reads[0] + " reads for 3, " + readsAll + " for all");
+        });
+    }
 }

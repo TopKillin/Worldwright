@@ -193,6 +193,10 @@ class ExpansionTest {
             Anchor far = Conflicts.found(level, CENTER.north(300), "Far Ruin", faction, AnchorTier.CAMP, false, Chronicle.COMMAND);
             made.add(far);
             Conflicts.raze(level, far, null, Chronicle.COMMAND);
+            // Nearer, but right next to the camp: reclaiming it would add no land.
+            Anchor beside = Conflicts.found(level, CENTER.east(40), "Ruin Beside", faction, AnchorTier.CAMP, false, Chronicle.COMMAND);
+            made.add(beside);
+            Conflicts.raze(level, beside, null, Chronicle.COMMAND);
             ExpansionData.get(level).setLastLoss(faction.id(), ExpansionData.NONE); // razing them counted as losses
 
             Expansion.Outcome outcome = Expansion.turn(level, faction, plains(level));
@@ -200,6 +204,8 @@ class ExpansionTest {
             assertSame(ruin, outcome.anchor());
             assertEquals(faction.id(), ruin.owner());
             assertEquals(AnchorTier.OUTPOST, ruin.tier(), "keeps its tier");
+            assertTrue(ruin.paper(), "no core left, so it waits to be built");
+            assertEquals(AnchorState.RUINED, beside.state(), "too close to a standing anchor");
             assertEquals(AnchorState.RUINED, far.state(), "beyond the reclaim distance");
             assertEquals(20, camp.strength(), 0.01); // 20 of 30 spent
         });
