@@ -10,7 +10,8 @@ import com.example.worldwright.anchor.ConflictRules;
 public record DirectorRules(boolean enabled, boolean holdBackMonsters, int interval, int maxSpawnsPerPass, double range,
                             double minPlayerDistance, double garrisonPerStrength, int maxGarrison,
                             double patrolPerStrength, int maxPatrol, boolean raids, double raidRange,
-                            double raidMinStrength, int raidPartyMax, long raidIntervalTicks, int ruinCount) {
+                            double raidMinStrength, int raidPartyMax, long raidIntervalTicks, int ruinCount,
+                            long leaderReturnTicks) {
     /** Guards, residents and ruin mobs appear at least this far from every player. */
     public static final double CORE_PLAYER_DISTANCE = 10;
     /** Every pass, a director mob that no longer belongs anywhere is removed once no player is this close. */
@@ -18,8 +19,8 @@ public record DirectorRules(boolean enabled, boolean holdBackMonsters, int inter
     /** Patrols and raiders with no player this close are removed. */
     public static final double FORGET_DISTANCE = 128;
 
-    public static final DirectorRules DEFAULTS = new DirectorRules(true, true, 400, 8, 64, 24, 20, 5, 25, 4,
-            true, 256, 40, 5, ConflictRules.DAY, 3);
+    public static final DirectorRules DEFAULTS = new DirectorRules(true, true, 400, 8, 64, 24, 20, 8, 25, 4,
+            true, 256, 40, 6, ConflictRules.DAY, 3, 3 * ConflictRules.DAY);
 
     public static DirectorRules current() {
         if (!WorldwrightConfig.SPEC.isLoaded()) return DEFAULTS;
@@ -39,20 +40,16 @@ public record DirectorRules(boolean enabled, boolean holdBackMonsters, int inter
                 WorldwrightConfig.RAID_MIN_STRENGTH.get(),
                 WorldwrightConfig.RAID_PARTY_MAX.get(),
                 Math.round(WorldwrightConfig.RAID_INTERVAL_DAYS.get() * ConflictRules.DAY),
-                WorldwrightConfig.RUIN_COUNT.get());
+                WorldwrightConfig.RUIN_COUNT.get(),
+                Math.round(WorldwrightConfig.LEADER_RETURN_DAYS.get() * ConflictRules.DAY));
     }
 
-    /** How many guards an anchor keeps at this much strength (already scaled by its state). */
-    public int garrisonBudget(float strength) {
-        return Math.min(maxGarrison, (int) Math.floor(strength / garrisonPerStrength));
+    /** An anchor's guard points at this much strength (already scaled by its state). See {@link Ranks}. */
+    public int guardPoints(float strength, com.example.worldwright.anchor.AnchorTier tier) {
+        return Ranks.guardPoints(strength, tier, garrisonPerStrength);
     }
 
     public int patrolBudget(float strength) {
         return Math.min(maxPatrol, (int) Math.floor(strength / patrolPerStrength));
-    }
-
-    /** 2 raiders, plus one for every 25 strength above the minimum, up to the most allowed. */
-    public int partySize(float strength) {
-        return Math.max(2, Math.min(raidPartyMax, 2 + (int) Math.floor((strength - raidMinStrength) / 25)));
     }
 }

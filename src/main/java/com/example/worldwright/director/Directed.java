@@ -12,11 +12,16 @@ import java.util.Optional;
  *
  * @param anchor  the id of the anchor it belongs to
  * @param faction the faction it came for, or "" for ruin mobs
- * @param target  for raiders: the core they're going for
+ * @param target  for raiders and reinforcements: the core they're going for
+ * @param rank    its rank, 1 to 5 ({@link Ranks}). Tags saved before ranks read as 1
  */
-public record Directed(String anchor, Job job, String faction, Optional<BlockPos> target) {
+public record Directed(String anchor, Job job, String faction, Optional<BlockPos> target, int rank) {
     /** What an entity without the tag reads as. Check {@code hasData} first. */
-    public static final Directed NONE = new Directed("", Job.PATROL, "", Optional.empty());
+    public static final Directed NONE = new Directed("", Job.PATROL, "", Optional.empty(), 1);
+
+    public Directed(String anchor, Job job, String faction, Optional<BlockPos> target) {
+        this(anchor, job, faction, target, 1);
+    }
 
     private static final Codec<Job> JOB = Codec.STRING.comapFlatMap(id -> {
         Job job = Job.byId(id);
@@ -27,6 +32,7 @@ public record Directed(String anchor, Job job, String faction, Optional<BlockPos
             Codec.STRING.fieldOf("anchor").forGetter(Directed::anchor),
             JOB.fieldOf("job").forGetter(Directed::job),
             Codec.STRING.fieldOf("faction").forGetter(Directed::faction),
-            BlockPos.CODEC.optionalFieldOf("target").forGetter(Directed::target)
+            BlockPos.CODEC.optionalFieldOf("target").forGetter(Directed::target),
+            Codec.intRange(1, Ranks.LEADER).optionalFieldOf("rank", 1).forGetter(Directed::rank)
     ).apply(instance, Directed::new));
 }

@@ -48,7 +48,7 @@ public final class Rosters {
             {
               "mobs": [
                 {"id": "bandit_archer", "weight": 3, "jobs": ["garrison", "patrol", "raid"]},
-                {"id": "bandit_chief", "weight": 1, "jobs": ["garrison"], "min_tier": "fortress"},
+                {"id": "bandit_chief", "weight": 1, "jobs": ["garrison"], "min_tier": "fortress", "rank": 3},
                 {"id": "bandit_trader", "jobs": ["resident"]}
               ]
             }
@@ -61,6 +61,10 @@ public final class Rosters {
                       Default: garrison, patrol and raid for mobs; garrison and patrol for guard NPCs;
                       resident for other NPCs; nothing for followers
             min_tier: camp, outpost, village, fortress or capital. Default camp
+            rank:     1 (a foot soldier) to 5 (the faction's leader). Default: its rank in its Mobwright
+                      file, or 1. Guards and raiding parties are bought with points (rank 1 costs 1, then
+                      2, 4, 8 and 16), and a place's tier caps the rank: a camp gets rank 1, a fortress up
+                      to 4. The one rank 5 lives at the faction's seat
 
             ruins.json, one folder up, is the roster for ruined anchors, in the same form without jobs.
             Reload with /ww roster reload.
@@ -96,7 +100,7 @@ public final class Rosters {
         for (MobwrightLink.Member member : MobwrightLink.members()) {
             if (!member.faction().equals(faction)) continue;
             Set<Job> jobs = Job.defaults(member.npc(), member.role());
-            if (!jobs.isEmpty()) entries.add(new Roster.Entry(member.id(), 1, Set.copyOf(jobs), AnchorTier.CAMP));
+            if (!jobs.isEmpty()) entries.add(new Roster.Entry(member.id(), 1, Set.copyOf(jobs), AnchorTier.CAMP, member.rank()));
         }
         return new Roster(List.copyOf(entries), "mobwright");
     }
@@ -106,6 +110,13 @@ public final class Rosters {
         for (MobwrightLink.Member member : MobwrightLink.members())
             if (member.id().equals(id)) return Job.defaults(member.npc(), member.role());
         return Job.FIGHTERS;
+    }
+
+    /** The rank an id gets when its roster entry doesn't set one: its rank in Mobwright, or 1. */
+    static int defaultRank(String id) {
+        for (MobwrightLink.Member member : MobwrightLink.members())
+            if (member.id().equals(id)) return member.rank();
+        return 1;
     }
 
     /** Reads every roster file again. Returns the problems found, as "file: problem". */
@@ -127,7 +138,7 @@ public final class Rosters {
                 String name = file.getFileName().toString();
                 String faction = name.substring(0, name.length() - ".json".length());
                 List<String> found = new ArrayList<>();
-                FILES.put(faction, Roster.parse(Files.readString(file, StandardCharsets.UTF_8), Rosters::defaultJobs, found));
+                FILES.put(faction, Roster.parse(Files.readString(file, StandardCharsets.UTF_8), Rosters::defaultJobs, Rosters::defaultRank, found));
                 for (String problem : found) problems.add("rosters/" + name + ": " + problem);
             }
         } catch (IOException e) {

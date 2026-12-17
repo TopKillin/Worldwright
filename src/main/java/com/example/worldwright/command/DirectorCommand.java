@@ -5,6 +5,7 @@ import com.example.worldwright.anchor.AnchorState;
 import com.example.worldwright.director.Director;
 import com.example.worldwright.director.DirectorRules;
 import com.example.worldwright.director.Job;
+import com.example.worldwright.director.Ranks;
 import com.example.worldwright.director.Roster;
 import com.example.worldwright.director.Rosters;
 import com.example.worldwright.faction.Faction;
@@ -76,7 +77,7 @@ public final class DirectorCommand {
         for (Anchor anchor : near) {
             Map<Job, Integer> out = counts.getOrDefault(anchor.id(), Map.of());
             MutableComponent line = Component.literal("  ");
-            for (Map.Entry<Job, Integer> budget : Director.budgets(anchor, rules).entrySet()) {
+            for (Map.Entry<Job, Integer> budget : Director.budgets(level, anchor, rules).entrySet()) {
                 line.append(Component.literal(budget.getKey().id() + " " + out.getOrDefault(budget.getKey(), 0) + "/" + budget.getValue() + "   "));
             }
             if (anchor.state() != AnchorState.RUINED && anchor.owner() != null) {
@@ -87,6 +88,16 @@ public final class DirectorCommand {
             }
             source.sendSuccess(() -> WorldwrightCommand.summary(source, anchor), false);
             source.sendSuccess(() -> line.withStyle(ChatFormatting.GRAY), false);
+            if (anchor.state() != AnchorState.RUINED && anchor.owner() != null) {
+                TerritoryData data = TerritoryData.get(level);
+                boolean seat = Director.seat(data, anchor.owner()) == anchor;
+                String ranks = "  level " + Ranks.level(anchor.tier()) + ", ranks up to " + Ranks.maxRank(anchor.tier())
+                        + ", guard points " + rules.guardPoints(anchor.strength() * anchor.state().factor, anchor.tier())
+                        + (seat ? ", the faction's seat" : "") + ". " + anchor.owner() + " power "
+                        + (int) Director.power(data, anchor.owner()) + ", raids up to "
+                        + (int) (Director.power(data, anchor.owner()) / Ranks.POWER_PER_POINT) + " points";
+                source.sendSuccess(() -> Component.literal(ranks).withStyle(ChatFormatting.DARK_GRAY), false);
+            }
         }
         return near.size();
     }
@@ -132,7 +143,7 @@ public final class DirectorCommand {
                 + " (" + from + ")"), false);
         for (Roster.Entry entry : roster.entries()) {
             String jobs = entry.jobs().stream().map(Job::id).sorted().collect(Collectors.joining(", "));
-            source.sendSuccess(() -> Component.literal("  " + entry.id() + "  weight " + entry.weight()
+            source.sendSuccess(() -> Component.literal("  " + entry.id() + "  rank " + entry.rank() + "  weight " + entry.weight()
                     + "  " + (jobs.isEmpty() ? "no jobs" : jobs)
                     + (entry.minTier().ordinal() > 0 ? "  from " + entry.minTier().id() : "")).withStyle(ChatFormatting.GRAY), false);
         }

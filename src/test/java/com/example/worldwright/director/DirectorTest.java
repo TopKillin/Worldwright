@@ -39,6 +39,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class DirectorTest {
     private static final Roster PIGS_GUARD = new Roster(List.of(new Roster.Entry("minecraft:pig", 1, Set.of(Job.GARRISON), AnchorTier.CAMP)), "file");
     private static final Roster PIGS_RAID = new Roster(List.of(new Roster.Entry("minecraft:pig", 1, Set.of(Job.RAID), AnchorTier.CAMP)), "file");
+    /** One harmless mob per rank, so a test can tell them apart: pig 1, cow 2, sheep 3, chicken 4, goat 5. */
+    private static final Roster RANKED = new Roster(List.of(
+            new Roster.Entry("minecraft:pig", 1, Set.of(Job.GARRISON, Job.RAID), AnchorTier.CAMP, 1),
+            new Roster.Entry("minecraft:cow", 1, Set.of(Job.GARRISON, Job.RAID), AnchorTier.CAMP, 2),
+            new Roster.Entry("minecraft:sheep", 1, Set.of(Job.GARRISON, Job.RAID), AnchorTier.CAMP, 3),
+            new Roster.Entry("minecraft:chicken", 1, Set.of(Job.GARRISON, Job.RAID), AnchorTier.CAMP, 4),
+            new Roster.Entry("minecraft:goat", 1, Set.of(Job.GARRISON, Job.RAID), AnchorTier.CAMP, 5)), "file");
+
+    private static List<Integer> ranks(ServerLevel level, Anchor anchor) {
+        return tagged(level, anchor).stream().filter(Entity::isAlive).map(entity -> entity.getData(ModAttachments.DIRECTED).rank())
+                .sorted((a, b) -> b - a).toList();
+    }
 
     private static void useOrdinaryMobs() {
         Director.spawner = (level, id, position, yaw) -> {
@@ -157,8 +169,8 @@ class DirectorTest {
             data.setStrength(home, 60);
             List<ServerPlayer> players = List.of(playerAt(level, target.west(10)));
             try {
-                assertEquals(2, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "60 strength sends 2");
-                assertEquals(2, count(level, home, Job.RAID));
+                assertEquals(3, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "a camp is worth 3 points: 3 foot soldiers");
+                assertEquals(3, count(level, home, Job.RAID));
                 for (Entity raider : tagged(level, home)) {
                     Directed directed = raider.getData(ModAttachments.DIRECTED);
                     assertEquals(Job.RAID, directed.job());
@@ -184,6 +196,131 @@ class DirectorTest {
             }
         });
         keepLoaded(server, target.east(40), false);
+    }
+
+    @Test
+    void aFortressBuysGuardsByRankAndTheSeatKeepsTheLeader(MinecraftServer server) throws InterruptedException {
+        BlockPos core = new BlockPos(56000, 100, 56000);
+        keepLoaded(server, core, true);
+        TestWorld.run(server, () -> {
+            ServerLevel level = server.overworld();
+            useOrdinaryMobs();
+            Faction faction = Territories.createFaction(server, "dir_ranked", "Ranked", Chronicle.COMMAND);
+            Rosters.override(faction.id(), RANKED);
+            platform(level, core, 14);
+            TerritoryData data = TerritoryData.get(level);
+            Anchor fortress = Conflicts.found(level, core, "Rank Hold", faction, AnchorTier.FORTRESS, true, Chronicle.COMMAND);
+            data.setStrength(fortress, 100);
+            List<ServerPlayer> players = List.of(playerAt(level, core.east(30)));
+            try {
+                assertSame(fortress, Director.seat(data, faction.id()));
+                assertEquals(9, Director.budgets(level, fortress, DirectorRules.DEFAULTS).get(Job.GARRISON), "8 guards and the leader");
+                for (int i = 0; i < 9; i++) assertEquals(1, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "pass " + i);
+                assertEquals(0, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "all there");
+                assertEquals(List.of(5, 4, 3, 2, 1, 1, 1, 1, 1), ranks(level, fortress),
+                        "20 points: a commander, a lieutenant, a rank 2 and soldiers, and the leader on top");
+
+                Entity leader = tagged(level, fortress).stream()
+                        .filter(entity -> entity.getData(ModAttachments.DIRECTED).rank() == Ranks.LEADER).findFirst().orElseThrow();
+                leader.kill();
+                assertEquals(0, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "a killed leader isn't back at once");
+                assertFalse(ranks(level, fortress).contains(Ranks.LEADER));
+            } finally {
+                tagged(level, fortress).forEach(Entity::discard);
+                Conflicts.remove(level, fortress, Chronicle.COMMAND);
+                Rosters.override(faction.id(), null);
+                Territories.removeFaction(server, faction);
+                Director.spawner = null;
+            }
+        });
+        keepLoaded(server, core, false);
+    }
+
+    @Test
+    void aSmallFactionCantAffordToRaidAVillage(MinecraftServer server) throws InterruptedException {
+        BlockPos target = new BlockPos(-56000, 100, 56000);
+        keepLoaded(server, target.east(40), true);
+        TestWorld.run(server, () -> {
+            ServerLevel level = server.overworld();
+            useOrdinaryMobs();
+            FactionRegistry registry = FactionRegistry.get(server);
+            Faction raiders = Territories.createFaction(server, "dir_poor", "Poor", Chronicle.COMMAND);
+            Faction victims = Territories.createFaction(server, "dir_rich", "Rich", Chronicle.COMMAND);
+            registry.setEnemies(raiders, victims, true);
+            Rosters.override(raiders.id(), RANKED);
+            Rosters.override(victims.id(), Roster.EMPTY);
+            platform(level, target.east(40), 12);
+            TerritoryData data = TerritoryData.get(level);
+            Anchor home = Conflicts.found(level, target.east(100), "Poor Camp", raiders, AnchorTier.CAMP, true, Chronicle.COMMAND);
+            Anchor village = Conflicts.found(level, target, "Rich Village", victims, AnchorTier.VILLAGE, true, Chronicle.COMMAND);
+            data.setStrength(home, 40);
+            List<ServerPlayer> players = List.of(playerAt(level, target.west(10)));
+            try {
+                assertEquals(0, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "power 40 pays 4 points, a village needs 9");
+                assertEquals(0, count(level, home, Job.RAID));
+
+                Anchor second = Conflicts.found(level, target.east(160), "Poor Outpost", raiders, AnchorTier.OUTPOST, true, Chronicle.COMMAND);
+                data.setStrength(second, 60);
+                try {
+                    assertEquals(5, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "power 100 pays for it");
+                    assertEquals(List.of(3, 2, 1, 1, 1), ranks(level, home), "led by a lieutenant");
+                } finally {
+                    Conflicts.remove(level, second, Chronicle.COMMAND);
+                }
+            } finally {
+                tagged(level, home).forEach(Entity::discard);
+                Conflicts.remove(level, home, Chronicle.COMMAND);
+                Conflicts.remove(level, village, Chronicle.COMMAND);
+                Rosters.override(raiders.id(), null);
+                Rosters.override(victims.id(), null);
+                Territories.removeFaction(server, raiders);
+                Territories.removeFaction(server, victims);
+                Director.spawner = null;
+            }
+        });
+        keepLoaded(server, target.east(40), false);
+    }
+
+    @Test
+    void reinforcementsArePaidByTheFactionsOtherAnchors(MinecraftServer server) throws InterruptedException {
+        BlockPos core = new BlockPos(56000, 100, -56000);
+        keepLoaded(server, core, true);
+        TestWorld.run(server, () -> {
+            ServerLevel level = server.overworld();
+            useOrdinaryMobs();
+            Faction faction = Territories.createFaction(server, "dir_reinforced", "Reinforced", Chronicle.COMMAND);
+            Rosters.override(faction.id(), RANKED);
+            platform(level, core, 14);
+            TerritoryData data = TerritoryData.get(level);
+            Anchor fortress = Conflicts.found(level, core, "Besieged Hold", faction, AnchorTier.FORTRESS, true, Chronicle.COMMAND);
+            Anchor camp = Conflicts.found(level, core.east(200), "Paying Camp", faction, AnchorTier.CAMP, true, Chronicle.COMMAND);
+            data.setStrength(fortress, 100);
+            data.setStrength(camp, 40);
+            try {
+                Object came = Director.spawnByHand(level, fortress, Job.REINFORCEMENT, core);
+                assertInstanceOf(List.class, came, String.valueOf(came));
+                assertEquals(List.of(4, 3), ranks(level, fortress), "the seat calls in 12 points: a commander and a lieutenant");
+                for (Entity fighter : tagged(level, fortress)) {
+                    assertEquals(Job.REINFORCEMENT, fighter.getData(ModAttachments.DIRECTED).job());
+                    assertEquals(core, fighter.getData(ModAttachments.DIRECTED).target().orElseThrow());
+                }
+                assertEquals(16, camp.strength(), 0.01, "12 points cost the camp 24 strength");
+                assertEquals(100, fortress.strength(), 0.01, "not the fortress itself");
+
+                tagged(level, fortress).forEach(Entity::discard);
+                Director.spawnByHand(level, fortress, Job.REINFORCEMENT, core);
+                assertEquals(List.of(2, 1), ranks(level, fortress), "6 strength to spare pays only 3 points");
+                assertEquals(10, camp.strength(), 0.01, "never below 10");
+            } finally {
+                tagged(level, fortress).forEach(Entity::discard);
+                Conflicts.remove(level, fortress, Chronicle.COMMAND);
+                Conflicts.remove(level, camp, Chronicle.COMMAND);
+                Rosters.override(faction.id(), null);
+                Territories.removeFaction(server, faction);
+                Director.spawner = null;
+            }
+        });
+        keepLoaded(server, core, false);
     }
 
     @Test

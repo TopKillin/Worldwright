@@ -72,14 +72,27 @@ class RosterTest {
     }
 
     @Test
+    void ranksComeFromTheFileOrElseTheDefault() {
+        List<String> problems = new ArrayList<>();
+        Roster roster = Roster.parse("""
+                {"mobs": [
+                  {"id": "bandit", "rank": 2},
+                  {"id": "bandit_chief"},
+                  {"id": "bandit_king", "rank": 9}
+                ]}""", id -> Job.FIGHTERS, id -> id.equals("bandit_chief") ? 3 : 1, problems);
+        assertEquals(List.of(2, 3), roster.entries().stream().map(Roster.Entry::rank).toList());
+        assertEquals(1, problems.size(), problems.toString());
+        assertEquals(Set.of(2, 3), roster.ranks(Job.GARRISON, AnchorTier.CAMP));
+        assertEquals(1, Roster.parse("{\"mobs\": [{\"id\": \"x\"}]}", id -> Job.FIGHTERS, problems).entries().getFirst().rank(),
+                "without a rank anywhere: 1");
+    }
+
+    @Test
     void budgetsGrowWithStrength() {
         DirectorRules rules = DirectorRules.DEFAULTS;
-        assertEquals(0, rules.garrisonBudget(19));
-        assertEquals(2, rules.garrisonBudget(40));
-        assertEquals(rules.maxGarrison(), rules.garrisonBudget(100));
+        assertEquals(0, rules.guardPoints(19, AnchorTier.CAMP));
+        assertEquals(2, rules.guardPoints(40, AnchorTier.CAMP));
+        assertEquals(20, rules.guardPoints(100, AnchorTier.FORTRESS));
         assertEquals(1, rules.patrolBudget(30));
-        assertEquals(2, rules.partySize(40));
-        assertEquals(2, rules.partySize(60));
-        assertEquals(4, rules.partySize(100));
     }
 }

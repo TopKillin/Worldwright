@@ -82,6 +82,11 @@ public final class MobwrightLink {
     private final Method baseOf;        // Mobs.baseOf(String): EntityType
     /** SpawnGuards.add(BiPredicate): only in Mobwright versions that have it. */
     @Nullable private final Method addGuard;
+    /** NpcEntity.setHome(BlockPos): only in Mobwright versions that have it. */
+    @Nullable private final Method setNpcHome;
+    /** MobDefinition.rank() and NpcDefinition.rank(): only in Mobwright versions that have them. */
+    @Nullable private final Method mobRank;
+    @Nullable private final Method npcRank;
 
     /** Mobwright ids Worldwright can't use, so the warning shows once each. */
     private final Set<String> skipped = new HashSet<>();
@@ -114,6 +119,29 @@ public final class MobwrightLink {
             guard = null;
         }
         addGuard = guard;
+        Method home;
+        try {
+            home = Class.forName(PACKAGE + "npc.NpcEntity").getMethod("setHome", BlockPos.class);
+        } catch (ReflectiveOperationException e) {
+            home = null;
+        }
+        setNpcHome = home;
+        mobRank = optional(mobDefinition, "rank");
+        npcRank = optional(npcDefinition, "rank");
+    }
+
+    @Nullable
+    private static Method optional(Class<?> type, String name) {
+        try {
+            return type.getMethod(name);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    /** The rank in a Mobwright definition, 1 to 5. 1 if this Mobwright has no ranks. */
+    private int rankOf(Object definition, @Nullable Method method) {
+        return method != null && callOn(definition, method) instanceof Integer rank ? Math.max(1, Math.min(5, rank)) : 1;
     }
 
     @Nullable
@@ -216,8 +244,9 @@ public final class MobwrightLink {
      * One of Mobwright's mobs or NPCs that belongs to a faction.
      *
      * @param role an NPC's role ("guard", "trader", "worker", "follower"), or null for none and for mobs
+     * @param rank 1 (a foot soldier) to 5 (the leader), from its Mobwright file
      */
-    public record Member(String id, String faction, boolean npc, @Nullable String role) {}
+    public record Member(String id, String faction, boolean npc, @Nullable String role, int rank) {}
 
     /** Every Mobwright mob and NPC that belongs to a faction. Empty without Mobwright. */
     public static List<Member> members() {
@@ -226,7 +255,7 @@ public final class MobwrightLink {
         if (INSTANCE.callStatic(INSTANCE.mobDefinitions) instanceof Map<?, ?> mobs) {
             for (Map.Entry<?, ?> entry : mobs.entrySet()) {
                 if (INSTANCE.callOn(entry.getValue(), INSTANCE.mobFaction) instanceof String faction)
-                    members.add(new Member((String) entry.getKey(), faction, false, null));
+                    members.add(new Member((String) entry.getKey(), faction, false, null, INSTANCE.rankOf(entry.getValue(), INSTANCE.mobRank)));
             }
         }
         if (INSTANCE.callStatic(INSTANCE.npcDefinitions) instanceof Map<?, ?> npcs) {
@@ -235,10 +264,19 @@ public final class MobwrightLink {
                 Object role = INSTANCE.callOn(entry.getValue(), INSTANCE.npcRole);
                 // Roles are records named after their job: Guard, Trader, Worker, Follower.
                 String roleName = role == null ? null : role.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-                members.add(new Member((String) entry.getKey(), faction, true, roleName));
+                members.add(new Member((String) entry.getKey(), faction, true, roleName, INSTANCE.rankOf(entry.getValue(), INSTANCE.npcRank)));
             }
         }
         return members;
+    }
+
+    /**
+     * Gives a Mobwright NPC a new place to keep to, so a guard sent somewhere stays there instead of walking back to
+     * where it appeared. Does nothing for other entities, or with a Mobwright that can't.
+     */
+    public static void sendHome(Entity entity, BlockPos place) {
+        if (INSTANCE == null || INSTANCE.setNpcHome == null || !INSTANCE.setNpcHome.getDeclaringClass().isInstance(entity)) return;
+        INSTANCE.invoke(INSTANCE.setNpcHome, entity, place);
     }
 
     /** Whether Mobwright has a mob or NPC with this id. False without Mobwright. */

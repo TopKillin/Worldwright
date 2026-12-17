@@ -49,6 +49,7 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.IntValue RAID_PARTY_MAX;
     public static final ModConfigSpec.DoubleValue RAID_INTERVAL_DAYS;
     public static final ModConfigSpec.IntValue RUIN_COUNT;
+    public static final ModConfigSpec.DoubleValue LEADER_RETURN_DAYS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -151,11 +152,12 @@ public final class WorldwrightConfig {
                         "Guards, residents and ruin mobs appear by their core, at least 10 blocks from every player.")
                 .defineInRange("min_player_distance", 24.0, 10, 128);
         GARRISON_PER_STRENGTH = builder
-                .comment("An anchor keeps one guard for every this much strength.")
+                .comment("An anchor gets one guard point for every this much strength, times its level (camp 1 to capital 5).",
+                        "A rank 1 guard costs 1 point, then 2, 4 and 8 for ranks 2 to 4.")
                 .defineInRange("garrison_per_strength", 20.0, 1, 100);
         MAX_GARRISON = builder
-                .comment("The most guards one anchor keeps.")
-                .defineInRange("max_garrison", 5, 0, 50);
+                .comment("The most guards one anchor keeps, not counting the faction's leader at its seat.")
+                .defineInRange("max_garrison", 8, 0, 50);
         PATROL_PER_STRENGTH = builder
                 .comment("An anchor sends out one patrol for every this much strength.")
                 .defineInRange("patrol_per_strength", 25.0, 1, 100);
@@ -172,14 +174,18 @@ public final class WorldwrightConfig {
                 .comment("Strength an anchor needs before it sends raiders.")
                 .defineInRange("raid_min_strength", 40.0, 0, 100);
         RAID_PARTY_MAX = builder
-                .comment("The most raiders in one party. Parties are 2 or more, more for stronger anchors.")
-                .defineInRange("raid_party_max", 5, 2, 20);
+                .comment("The most raiders in one party. A party is worth 3 points per level of its target, and a",
+                        "faction's parties together cost at most its power (all its anchors' strength) / 10.")
+                .defineInRange("raid_party_max", 6, 1, 20);
         RAID_INTERVAL_DAYS = builder
                 .comment("In-game days between two raiding parties from the same anchor.")
                 .defineInRange("raid_interval_days", 1.0, 0, 365);
         RUIN_COUNT = builder
                 .comment("Mobs from the ruin roster (config/worldwright/ruins.json) around each ruined anchor, at night or when a player is close.")
                 .defineInRange("ruin_count", 3, 0, 50);
+        LEADER_RETURN_DAYS = builder
+                .comment("In-game days before a faction's killed leader (rank 5) is back at its seat.")
+                .defineInRange("leader_return_days", 3.0, 0, 100);
         builder.pop();
 
         builder.push("display");

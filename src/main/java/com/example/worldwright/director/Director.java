@@ -29,6 +29,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -42,15 +43,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 
 /**
  * The faction director (M2 design doc, "the faction director"): brings each faction's own mobs and NPCs onto its land.
  * Every pass, around each player:
  * <ul>
- *     <li>anchors with a core keep their guards, and outposts and bigger their residents by day;</li>
+ *     <li>anchors with a core keep their guards, bought with points ({@link Ranks}), and outposts and bigger their
+ *     residents by day. The faction's leader (rank 5) lives at its seat;</li>
  *     <li>the faction that owns the player's cell sends patrols;</li>
- *     <li>anchors near an enemy core send a raiding party at it, now and then;</li>
+ *     <li>anchors near an enemy core send a raiding party sized for it, now and then, as far as the faction's power
+ *     allows;</li>
+ *     <li>a fortress or capital under siege calls in reinforcements once, paid by the faction's other anchors;</li>
  *     <li>ruined anchors gather ruin mobs, at night or when a player comes close.</li>
  * </ul>
  * Everything it brings in is tagged ({@link Directed}), so it can count what is out and clean up what no longer
@@ -74,6 +79,10 @@ public final class Director {
 
     /** When each anchor may next send raiders, by dimension and anchor id. Not saved: a restart lets them raid again. */
     private static final Map<String, Long> NEXT_RAID = new HashMap<>();
+    /** When a killed leader may be back, by dimension and faction id. Not saved either. */
+    private static final Map<String, Long> LEADER_BACK = new HashMap<>();
+    /** Anchors that called in reinforcements during the siege they're under now, by dimension and anchor id. */
+    private static final Set<String> REINFORCED = new HashSet<>();
 
     private Director() {}
 
@@ -104,6 +113,17 @@ public final class Director {
     @SubscribeEvent
     static void stopped(ServerStoppedEvent event) {
         NEXT_RAID.clear();
+        LEADER_BACK.clear();
+        REINFORCED.clear();
+    }
+
+    /** A killed leader is back at the seat only after a while. */
+    @SubscribeEvent
+    static void died(LivingDeathEvent event) {
+        if (!(event.getEntity().level() instanceof ServerLevel level) || !event.getEntity().hasData(ModAttachments.DIRECTED)) return;
+        Directed directed = event.getEntity().getData(ModAttachments.DIRECTED);
+        if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON)
+            LEADER_BACK.put(level.dimension().location() + "/" + directed.faction(), level.getGameTime() + DirectorRules.current().leaderReturnTicks());
     }
 
     /**
@@ -141,15 +161,21 @@ public final class Director {
         return pass.counts;
     }
 
-    /** The most of each job an anchor keeps out. Raids count parties. */
-    public static Map<Job, Integer> budgets(Anchor anchor, DirectorRules rules) {
+    /** The most of each job an anchor keeps out, in heads. Raids count parties. */
+    public static Map<Job, Integer> budgets(ServerLevel level, Anchor anchor, DirectorRules rules) {
         Map<Job, Integer> budgets = new EnumMap<>(Job.class);
         if (anchor.state() == AnchorState.RUINED) {
             budgets.put(Job.RUIN, anchor.hasCore() ? rules.ruinCount() : 0);
             return budgets;
         }
         float strength = effectiveStrength(anchor);
-        budgets.put(Job.GARRISON, anchor.hasCore() ? rules.garrisonBudget(strength) : 0);
+        int guards = 0;
+        if (anchor.hasCore() && anchor.owner() != null) {
+            Roster roster = Rosters.of(anchor.owner());
+            guards = guardPlan(anchor, roster, rules).size();
+            if (anchor == seat(TerritoryData.get(level), anchor.owner()) && roster.ranks(Job.GARRISON, anchor.tier()).contains(Ranks.LEADER)) guards++;
+        }
+        budgets.put(Job.GARRISON, guards);
         budgets.put(Job.RESIDENT, anchor.hasCore() ? residentBudget(anchor) : 0);
         budgets.put(Job.PATROL, rules.patrolBudget(strength));
         return budgets;
@@ -159,6 +185,37 @@ public final class Director {
     public static long raidWait(ServerLevel level, Anchor anchor) {
         Long next = NEXT_RAID.get(key(level, anchor));
         return next == null ? 0 : Math.max(0, next - level.getGameTime());
+    }
+
+    /** The ranks of the guards an anchor keeps, highest first, leaving out the leader. */
+    static List<Integer> guardPlan(Anchor anchor, Roster roster, DirectorRules rules) {
+        Set<Integer> ranks = new HashSet<>(roster.ranks(Job.GARRISON, anchor.tier()));
+        ranks.remove(Ranks.LEADER);
+        return Ranks.buy(rules.guardPoints(effectiveStrength(anchor), anchor.tier()), Ranks.maxRank(anchor.tier()),
+                rules.maxGarrison(), ranks);
+    }
+
+    /**
+     * A faction's seat, where its leader lives: its capital, or else its biggest anchor, the strongest of those on a tie.
+     * Only standing anchors with a core count. Null if it has none.
+     */
+    @Nullable
+    public static Anchor seat(TerritoryData data, String faction) {
+        Anchor seat = null;
+        for (Anchor anchor : data.anchors()) {
+            if (!faction.equals(anchor.owner()) || anchor.state() == AnchorState.RUINED || !anchor.hasCore()) continue;
+            if (seat == null || anchor.tier().ordinal() > seat.tier().ordinal()
+                    || anchor.tier() == seat.tier() && anchor.strength() > seat.strength()) seat = anchor;
+        }
+        return seat;
+    }
+
+    /** A faction's power: the strength of all its standing anchors in this dimension. */
+    public static float power(TerritoryData data, String faction) {
+        float power = 0;
+        for (Anchor anchor : data.anchors())
+            if (faction.equals(anchor.owner()) && anchor.state() != AnchorState.RUINED) power += anchor.strength();
+        return power;
     }
 
     static float effectiveStrength(Anchor anchor) {
@@ -181,7 +238,8 @@ public final class Director {
     public static Object spawnByHand(ServerLevel level, Anchor anchor, Job job, BlockPos where) {
         if (!canSpawn()) return "Mobwright isn't installed";
         DirectorRules rules = DirectorRules.current();
-        Pass pass = new Pass(level, List.of(), rules, job == Job.RAID ? rules.raidPartyMax() : 1);
+        Pass pass = new Pass(level, List.of(), rules, job == Job.RAID || job == Job.REINFORCEMENT ? Math.max(rules.raidPartyMax(), rules.maxGarrison()) : 1);
+        pass.survey(false);
         if (job == Job.RUIN) {
             if (anchor.state() != AnchorState.RUINED) return anchor.name() + " isn't a ruin";
         } else if (anchor.owner() == null || anchor.state() == AnchorState.RUINED) {
@@ -193,10 +251,16 @@ public final class Director {
             List<Entity> party = pass.sendParty(anchor, target, where, 0);
             return party.isEmpty() ? nothingFits(anchor, job) : party;
         }
+        if (job == Job.REINFORCEMENT) {
+            // By hand, whether or not it already called them in this siege.
+            REINFORCED.remove(key(level, anchor));
+            List<Entity> came = pass.reinforce(anchor, where);
+            return came.isEmpty() ? anchor.name() + " can't call in reinforcements (a fortress or capital, with other anchors to pay)" : came;
+        }
         Roster roster = job == Job.RUIN ? Rosters.ruins() : Rosters.of(anchor.owner());
         BlockPos spot = findSpot(level, where, 1, 5, List.of(), 0, pos -> true, level.random);
         if (spot == null) return "No room to stand near you";
-        Entity entity = pass.spawnOne(roster, job, anchor, job == Job.RUIN ? "" : anchor.owner(), Optional.empty(), spot);
+        Entity entity = pass.spawnOne(roster, job, rank -> rank < Ranks.LEADER, anchor, job == Job.RUIN ? "" : anchor.owner(), Optional.empty(), spot);
         return entity == null ? nothingFits(anchor, job) : List.of(entity);
     }
 
@@ -215,6 +279,12 @@ public final class Director {
         final FactionRegistry registry;
         final RandomSource random;
         final Map<String, Map<Job, Integer>> counts = new HashMap<>();
+        /** Guards out by anchor id, counted by rank (index 1 to 5). */
+        final Map<String, int[]> guardRanks = new HashMap<>();
+        /** What each faction's raiding parties out now are worth, in points. */
+        final Map<String, Integer> raidPoints = new HashMap<>();
+        /** Factions whose leader is out. */
+        final Set<String> leaders = new HashSet<>();
         /** Anchors that had their turn at their core this pass, and "patrol:"/"raid:" turns. */
         final Set<String> done = new HashSet<>();
         int left;
@@ -235,14 +305,20 @@ public final class Director {
             return jobs == null ? 0 : jobs.getOrDefault(job, 0);
         }
 
-        void add(String anchor, Job job) {
-            counts.computeIfAbsent(anchor, id -> new EnumMap<>(Job.class)).merge(job, 1, Integer::sum);
+        void add(String anchor, Directed directed) {
+            counts.computeIfAbsent(anchor, id -> new EnumMap<>(Job.class)).merge(directed.job(), 1, Integer::sum);
+            if (directed.job() == Job.GARRISON) {
+                guardRanks.computeIfAbsent(anchor, id -> new int[Ranks.LEADER + 1])[directed.rank()]++;
+                if (directed.rank() == Ranks.LEADER) leaders.add(directed.faction());
+            }
+            if (directed.job() == Job.RAID) raidPoints.merge(directed.faction(), Ranks.cost(directed.rank()), Integer::sum);
         }
 
         /** Counts what is out. With {@code clean}, also removes what no longer belongs anywhere. */
         void survey(boolean clean) {
             List<Entity> tagged = new ArrayList<>();
-            for (Entity entity : level.getAllEntities()) if (entity.hasData(ModAttachments.DIRECTED)) tagged.add(entity);
+            // The dying still show for a moment; they don't count.
+            for (Entity entity : level.getAllEntities()) if (entity.isAlive() && entity.hasData(ModAttachments.DIRECTED)) tagged.add(entity);
             for (Entity entity : tagged) {
                 Directed directed = entity.getData(ModAttachments.DIRECTED);
                 if (!belongs(directed)) {
@@ -250,12 +326,12 @@ public final class Director {
                         entity.discard();
                     continue;
                 }
-                boolean roams = directed.job() == Job.PATROL || directed.job() == Job.RAID;
+                boolean roams = directed.job() == Job.PATROL || directed.job() == Job.RAID || directed.job() == Job.REINFORCEMENT;
                 if (clean && roams && !playerNear(players, entity.position(), DirectorRules.FORGET_DISTANCE)) {
                     entity.discard();
                     continue;
                 }
-                add(directed.anchor(), directed.job());
+                add(directed.anchor(), directed);
             }
         }
 
@@ -265,6 +341,8 @@ public final class Director {
             if (anchor == null) return false;
             if (directed.job() == Job.RUIN) return anchor.state() == AnchorState.RUINED;
             if (anchor.state() == AnchorState.RUINED || !directed.faction().equals(anchor.owner())) return false;
+            // The leader belongs at the seat. If another anchor became the seat, they move there.
+            if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON) return seat(data, directed.faction()) == anchor;
             if (directed.job() != Job.RAID) return true;
             Anchor target = directed.target().map(data::anchorAt).orElse(null);
             return target != null && target.owner() != null && target.state() != AnchorState.RUINED
@@ -276,23 +354,92 @@ public final class Director {
             if (!anchor.hasCore()) return;
             if (anchor.state() == AnchorState.RUINED) {
                 boolean awake = level.isNight() || playerNear(players, Vec3.atCenterOf(anchor.pos()), RUIN_WAKE_DISTANCE);
-                if (awake && count(anchor, Job.RUIN) < rules.ruinCount()) nearCore(Rosters.ruins(), Job.RUIN, anchor, "");
+                if (awake && count(anchor, Job.RUIN) < rules.ruinCount()) nearCore(Rosters.ruins(), Job.RUIN, rank -> true, anchor, "");
                 return;
             }
             Faction owner = anchor.owner() == null ? null : registry.get(anchor.owner());
-            if (owner == null || Sieges.underSiege(level, anchor)) return;
+            if (owner == null) return;
+            if (Sieges.underSiege(level, anchor)) {
+                reinforce(anchor, null);
+                return;
+            }
+            REINFORCED.remove(key(level, anchor));
             Roster roster = Rosters.of(owner.id());
-            if (count(anchor, Job.GARRISON) < rules.garrisonBudget(effectiveStrength(anchor))
-                    && nearCore(roster, Job.GARRISON, anchor, owner.id()) != null) return;
+            // The leader, at the seat, whatever its level and not paid from guard points.
+            if (!leaders.contains(owner.id()) && seat(data, owner.id()) == anchor && leaderMayReturn(owner.id())
+                    && roster.ranks(Job.GARRISON, anchor.tier()).contains(Ranks.LEADER)
+                    && nearCore(roster, Job.GARRISON, rank -> rank == Ranks.LEADER, anchor, owner.id()) != null) return;
+            int missing = firstMissing(guardPlan(anchor, roster, rules), guardRanks.get(anchor.id()));
+            if (missing > 0 && nearCore(roster, Job.GARRISON, rank -> rank == missing, anchor, owner.id()) != null) return;
             if (level.isDay() && count(anchor, Job.RESIDENT) < residentBudget(anchor))
-                nearCore(roster, Job.RESIDENT, anchor, owner.id());
+                nearCore(roster, Job.RESIDENT, rank -> rank < Ranks.LEADER, anchor, owner.id());
+        }
+
+        boolean leaderMayReturn(String faction) {
+            Long back = LEADER_BACK.get(level.dimension().location() + "/" + faction);
+            return back == null || back <= level.getGameTime();
         }
 
         @Nullable
-        Entity nearCore(Roster roster, Job job, Anchor anchor, String faction) {
+        Entity nearCore(Roster roster, Job job, IntPredicate ranks, Anchor anchor, String faction) {
             if (!roster.has(job)) return null;
             BlockPos spot = findSpot(level, anchor.pos(), 3, 12, players, DirectorRules.CORE_PLAYER_DISTANCE, pos -> true, random);
-            return spot == null ? null : spawnOne(roster, job, anchor, faction, Optional.empty(), spot);
+            return spot == null ? null : spawnOne(roster, job, ranks, anchor, faction, Optional.empty(), spot);
+        }
+
+        /**
+         * Once per siege, fighters for a besieged fortress or capital, paid by the faction's other anchors. They walk in
+         * from the nearest of those, or start {@code where} when it's given.
+         */
+        List<Entity> reinforce(Anchor anchor, @Nullable BlockPos where) {
+            List<Entity> came = new ArrayList<>();
+            String key = key(level, anchor);
+            if (anchor.owner() == null || REINFORCED.contains(key)) return came;
+            String faction = anchor.owner();
+            int points = Ranks.reinforcementPoints(anchor.tier(), seat(data, faction) == anchor);
+            if (points <= 0) return came;
+            REINFORCED.add(key);
+            List<Anchor> payers = new ArrayList<>();
+            float spare = 0;
+            for (Anchor other : data.anchors()) {
+                if (other == anchor || !faction.equals(other.owner()) || other.state() == AnchorState.RUINED) continue;
+                payers.add(other);
+                spare += Math.max(0, other.strength() - Ranks.KEEP_STRENGTH);
+            }
+            payers.sort(Comparator.comparingDouble(other -> horizontal(other.pos(), anchor.pos())));
+            int affordable = Math.min(points, (int) Math.floor(spare / Ranks.STRENGTH_PER_REINFORCEMENT));
+            Roster roster = Rosters.of(faction);
+            Set<Integer> ranks = new HashSet<>(roster.ranks(Job.GARRISON, anchor.tier()));
+            ranks.remove(Ranks.LEADER);
+            List<Integer> plan = Ranks.buy(affordable, Ranks.maxRank(anchor.tier()), Math.min(left, rules.maxGarrison()), ranks);
+            if (plan.isEmpty()) return came;
+            BlockPos start;
+            if (where != null) {
+                start = findSpot(level, where, 1, 5, List.of(), 0, pos -> true, random);
+            } else {
+                BlockPos toward = payers.isEmpty() ? null : payers.getFirst().pos();
+                start = toward == null ? null : besideTarget(toward, anchor.pos(), 32, rules.minPlayerDistance());
+                if (start == null) start = findSpot(level, anchor.pos(), 24, 40, players, rules.minPlayerDistance(), pos -> true, random);
+            }
+            if (start == null) return came;
+            Optional<BlockPos> aim = Optional.of(anchor.pos());
+            int spent = 0;
+            for (int rank : plan) {
+                BlockPos spot = came.isEmpty() ? start : findSpot(level, start, 0, 4, List.of(), 0, pos -> true, random);
+                Entity fighter = spot == null ? null : spawnOne(roster, Job.REINFORCEMENT, r -> r == rank, anchor, faction, aim, spot);
+                if (fighter == null) continue;
+                came.add(fighter);
+                spent += Ranks.cost(rank);
+            }
+            float owed = spent * Ranks.STRENGTH_PER_REINFORCEMENT;
+            for (Anchor payer : payers) {
+                if (owed <= 0) break;
+                float take = Math.min(owed, Math.max(0, payer.strength() - Ranks.KEEP_STRENGTH));
+                if (take <= 0) continue;
+                data.setStrength(payer, payer.strength() - take);
+                owed -= take;
+            }
+            return came;
         }
 
         /** A patrol from the faction that owns the player's cell, if it's below its budget. */
@@ -313,6 +460,7 @@ public final class Director {
             }
             if (home == null || !done.add("patrol:" + home.id())) return;
             if (count(home, Job.PATROL) >= rules.patrolBudget(effectiveStrength(home))) return;
+            int maxRank = Ranks.maxRank(home.tier());
             Roster roster = Rosters.of(owner.id());
             if (!roster.has(Job.PATROL)) return;
             int index = owner.index();
@@ -321,7 +469,7 @@ public final class Director {
                         Cell there = data.cellAt(pos);
                         return there != null && !there.contested() && there.controller() == index;
                     }, random);
-            if (spot != null) spawnOne(roster, Job.PATROL, home, owner.id(), Optional.empty(), spot);
+            if (spot != null) spawnOne(roster, Job.PATROL, rank -> rank <= maxRank, home, owner.id(), Optional.empty(), spot);
         }
 
         /** A raiding party at {@code target}, from the nearest enemy anchor that is ready to send one. */
@@ -349,6 +497,9 @@ public final class Director {
             if (anchor.strength() < rules.raidMinStrength() || horizontal(anchor.pos(), target.pos()) > rules.raidRange()) return false;
             Faction attacker = registry.get(anchor.owner());
             if (attacker == null || !attacker.isEnemyOf(victim) || count(anchor, Job.RAID) > 0) return false;
+            // The faction's power pays for every party it has out, this one too.
+            int out = raidPoints.getOrDefault(attacker.id(), 0);
+            if (out + Ranks.raidPoints(target.tier()) > power(data, attacker.id()) / Ranks.POWER_PER_POINT) return false;
             Long next = NEXT_RAID.get(key(level, anchor));
             return next == null || next <= level.getGameTime();
         }
@@ -376,46 +527,64 @@ public final class Director {
             List<Entity> party = new ArrayList<>();
             Roster roster = Rosters.of(from.owner());
             if (!roster.has(Job.RAID)) return party;
+            Set<Integer> ranks = new HashSet<>(roster.ranks(Job.RAID, from.tier()));
+            ranks.remove(Ranks.LEADER);
+            List<Integer> plan = Ranks.buy(Ranks.raidPoints(target.tier()), Ranks.maxRank(target.tier()),
+                    Math.min(left, rules.raidPartyMax()), ranks);
+            if (plan.isEmpty()) return party;
             BlockPos start = where;
             if (start == null) {
-                double dx = from.pos().getX() - target.pos().getX();
-                double dz = from.pos().getZ() - target.pos().getZ();
-                double length = Math.max(1, Math.sqrt(dx * dx + dz * dz));
-                double reach = Math.min(40, length);
-                BlockPos side = target.pos().offset((int) (dx / length * reach), 0, (int) (dz / length * reach));
-                start = findSpot(level, side, 0, 8, players, playerDistance, pos -> true, random);
+                start = besideTarget(from.pos(), target.pos(), 40, playerDistance);
                 if (start == null) start = findSpot(level, target.pos(), 32, 56, players, playerDistance, pos -> true, random);
             } else {
                 start = findSpot(level, start, 1, 5, List.of(), 0, pos -> true, random);
             }
             if (start == null) return party;
-            int size = Math.min(left, rules.partySize(from.strength()));
             Optional<BlockPos> aim = Optional.of(target.pos());
-            for (int i = 0; i < size; i++) {
-                BlockPos spot = i == 0 ? start : findSpot(level, start, 0, 4, List.of(), 0, pos -> true, random);
-                Entity raider = spot == null ? null : spawnOne(roster, Job.RAID, from, from.owner(), aim, spot);
+            // Highest rank first, so the party's leader comes even if the rest don't fit.
+            for (int rank : plan) {
+                BlockPos spot = party.isEmpty() ? start : findSpot(level, start, 0, 4, List.of(), 0, pos -> true, random);
+                Entity raider = spot == null ? null : spawnOne(roster, Job.RAID, r -> r == rank, from, from.owner(), aim, spot);
                 if (raider != null) party.add(raider);
             }
             return party;
         }
 
-        /** Picks one from the roster and brings it in at {@code spot}, tagged. Null if nothing fits or the game refused. */
+        /** A spot up to {@code reach} blocks from {@code target} on the side {@code from} lies. Null if none was found. */
         @Nullable
-        Entity spawnOne(Roster roster, Job job, Anchor anchor, String faction, Optional<BlockPos> target, BlockPos spot) {
+        BlockPos besideTarget(BlockPos from, BlockPos target, double reach, double playerDistance) {
+            double dx = from.getX() - target.getX();
+            double dz = from.getZ() - target.getZ();
+            double length = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+            double distance = Math.min(reach, length);
+            BlockPos side = target.offset((int) (dx / length * distance), 0, (int) (dz / length * distance));
+            return findSpot(level, side, 0, 8, players, playerDistance, pos -> true, random);
+        }
+
+        /**
+         * Picks one from the roster, of a rank {@code ranks} lets through, and brings it in at {@code spot}, tagged.
+         * Reinforcements are picked from the garrison roster. Null if nothing fits or the game refused.
+         */
+        @Nullable
+        Entity spawnOne(Roster roster, Job job, IntPredicate ranks, Anchor anchor, String faction, Optional<BlockPos> target, BlockPos spot) {
             if (left <= 0) return null;
             boolean peaceful = level.getDifficulty() == Difficulty.PEACEFUL;
-            Roster.Entry entry = roster.pick(job, anchor.tier(), candidate -> !peaceful || !isMonster(candidate.id()), random);
+            Job pickFor = job == Job.REINFORCEMENT ? Job.GARRISON : job;
+            Roster.Entry entry = roster.pick(pickFor, anchor.tier(),
+                    candidate -> ranks.test(candidate.rank()) && (!peaceful || !isMonster(candidate.id())), random);
             if (entry == null) return null;
             Vec3 position = Vec3.atBottomCenterOf(spot);
             float yaw = random.nextFloat() * 360;
             Entity entity = spawner != null ? spawner.spawn(level, entry.id(), position, yaw) : MobwrightLink.spawn(level, entry.id(), position, yaw);
             if (entity == null) return null;
-            entity.setData(ModAttachments.DIRECTED, new Directed(anchor.id(), job, faction, target));
+            Directed directed = new Directed(anchor.id(), job, faction, target, entry.rank());
+            entity.setData(ModAttachments.DIRECTED, directed);
             if (entity instanceof Mob mob) {
-                if (job != Job.PATROL && job != Job.RAID) mob.setPersistenceRequired();
-                if (job == Job.RAID) target.ifPresent(core -> walkTo(mob, core));
+                if (job != Job.PATROL && job != Job.RAID && job != Job.REINFORCEMENT) mob.setPersistenceRequired();
+                if (job == Job.RAID || job == Job.REINFORCEMENT) target.ifPresent(core -> walkTo(mob, core));
             }
-            add(anchor.id(), job);
+            if (job == Job.RAID || job == Job.REINFORCEMENT) target.ifPresent(core -> homeToward(level, entity, core));
+            add(anchor.id(), directed);
             left--;
             spawned++;
             return entity;
@@ -424,14 +593,36 @@ public final class Director {
 
     // ------------------------------------------------------------------ raiders on their way
 
-    /** Raiders that aren't fighting anyone walk on toward their core. */
+    /** Raiders and reinforcements that aren't fighting anyone walk on toward their core. */
     static void steer(ServerLevel level) {
         for (Entity entity : level.getAllEntities()) {
             if (!(entity instanceof Mob mob) || !entity.hasData(ModAttachments.DIRECTED)) continue;
             Directed directed = entity.getData(ModAttachments.DIRECTED);
-            if (directed.job() != Job.RAID || directed.target().isEmpty() || mob.getTarget() != null) continue;
+            boolean walks = directed.job() == Job.RAID || directed.job() == Job.REINFORCEMENT;
+            if (!walks || directed.target().isEmpty() || mob.getTarget() != null) continue;
             walkTo(mob, directed.target().get());
+            homeToward(level, mob, directed.target().get());
         }
+    }
+
+    /** How far ahead a walking NPC's home is put. Mobwright NPCs jump to a home more than 32 blocks away instead of walking. */
+    static final double HOME_STEP = 24;
+
+    /**
+     * A Mobwright NPC keeps to its home, so one sent somewhere gets a home on the way: at most {@link #HOME_STEP} blocks
+     * ahead toward the core, moved on as it walks, and the core itself once it's close. Ordinary mobs are left alone.
+     */
+    static void homeToward(ServerLevel level, Entity entity, BlockPos core) {
+        double dx = core.getX() + 0.5 - entity.getX();
+        double dz = core.getZ() + 0.5 - entity.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        BlockPos home = core;
+        if (distance > HOME_STEP) {
+            int x = Mth.floor(entity.getX() + dx / distance * HOME_STEP);
+            int z = Mth.floor(entity.getZ() + dz / distance * HOME_STEP);
+            home = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+        }
+        MobwrightLink.sendHome(entity, home);
     }
 
     private static void walkTo(Mob mob, BlockPos core) {
@@ -439,6 +630,16 @@ public final class Director {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** The first rank in {@code plan} (highest first) that isn't out yet, or 0 if all are. */
+    static int firstMissing(List<Integer> plan, @Nullable int[] out) {
+        int[] have = out == null ? new int[Ranks.LEADER + 1] : out.clone();
+        for (int rank : plan) {
+            if (have[rank] > 0) have[rank]--;
+            else return rank;
+        }
+        return 0;
+    }
 
     static boolean isMonster(String id) {
         EntityType<?> base = MobwrightLink.baseOf(id);

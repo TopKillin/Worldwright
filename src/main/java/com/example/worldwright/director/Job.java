@@ -16,7 +16,12 @@ public enum Job {
     /** Townsfolk by the core of an outpost or bigger, by day. */
     RESIDENT,
     /** Mobs around a ruined anchor. */
-    RUIN;
+    RUIN,
+    /**
+     * Fighters called in to a fortress or capital under siege. They're picked from the garrison roster and walk in
+     * from the faction's nearest other anchor.
+     */
+    REINFORCEMENT;
 
     /** What Mobwright mobs do when a roster doesn't say: they fight. */
     public static final Set<Job> FIGHTERS = EnumSet.of(GARRISON, PATROL, RAID);
