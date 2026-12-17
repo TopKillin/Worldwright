@@ -122,7 +122,7 @@ public final class Director {
     static void died(LivingDeathEvent event) {
         if (!(event.getEntity().level() instanceof ServerLevel level) || !event.getEntity().hasData(ModAttachments.DIRECTED)) return;
         Directed directed = event.getEntity().getData(ModAttachments.DIRECTED);
-        if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON)
+        if (directed.rank() == Ranks.LEADER && (directed.job() == Job.GARRISON || directed.job() == Job.RAID))
             LEADER_BACK.put(level.dimension().location() + "/" + directed.faction(), level.getGameTime() + DirectorRules.current().leaderReturnTicks());
     }
 
@@ -238,7 +238,7 @@ public final class Director {
     public static Object spawnByHand(ServerLevel level, Anchor anchor, Job job, BlockPos where) {
         if (!canSpawn()) return "Mobwright isn't installed";
         DirectorRules rules = DirectorRules.current();
-        Pass pass = new Pass(level, List.of(), rules, job == Job.RAID || job == Job.REINFORCEMENT ? Math.max(rules.raidPartyMax(), rules.maxGarrison()) : 1);
+        Pass pass = new Pass(level, List.of(), rules, job == Job.RAID || job == Job.REINFORCEMENT ? Math.max(rules.raidPartyMax() + 1, rules.maxGarrison()) : 1);
         pass.survey(false);
         if (job == Job.RUIN) {
             if (anchor.state() != AnchorState.RUINED) return anchor.name() + " isn't a ruin";
@@ -283,8 +283,10 @@ public final class Director {
         final Map<String, int[]> guardRanks = new HashMap<>();
         /** What each faction's raiding parties out now are worth, in points. */
         final Map<String, Integer> raidPoints = new HashMap<>();
-        /** Factions whose leader is out. */
+        /** Factions whose leader is out, at home or on a raid. */
         final Set<String> leaders = new HashSet<>();
+        /** Factions whose leader is out on a raid; the seat is without them until they're gone. */
+        final Set<String> raidingLeaders = new HashSet<>();
         /** Anchors that had their turn at their core this pass, and "patrol:"/"raid:" turns. */
         final Set<String> done = new HashSet<>();
         int left;
@@ -311,7 +313,13 @@ public final class Director {
                 guardRanks.computeIfAbsent(anchor, id -> new int[Ranks.LEADER + 1])[directed.rank()]++;
                 if (directed.rank() == Ranks.LEADER) leaders.add(directed.faction());
             }
-            if (directed.job() == Job.RAID) raidPoints.merge(directed.faction(), Ranks.cost(directed.rank()), Integer::sum);
+            if (directed.job() == Job.RAID && directed.rank() == Ranks.LEADER) {
+                // The leader goes along for free, as at home.
+                leaders.add(directed.faction());
+                raidingLeaders.add(directed.faction());
+            } else if (directed.job() == Job.RAID) {
+                raidPoints.merge(directed.faction(), Ranks.cost(directed.rank()), Integer::sum);
+            }
         }
 
         /** Counts what is out. With {@code clean}, also removes what no longer belongs anywhere. */
@@ -319,6 +327,11 @@ public final class Director {
             List<Entity> tagged = new ArrayList<>();
             // The dying still show for a moment; they don't count.
             for (Entity entity : level.getAllEntities()) if (entity.isAlive() && entity.hasData(ModAttachments.DIRECTED)) tagged.add(entity);
+            // Which leaders are out raiding first, so one left at home in the meantime doesn't count.
+            for (Entity entity : tagged) {
+                Directed directed = entity.getData(ModAttachments.DIRECTED);
+                if (directed.job() == Job.RAID && directed.rank() == Ranks.LEADER && belongs(directed)) raidingLeaders.add(directed.faction());
+            }
             for (Entity entity : tagged) {
                 Directed directed = entity.getData(ModAttachments.DIRECTED);
                 if (!belongs(directed)) {
@@ -342,7 +355,8 @@ public final class Director {
             if (directed.job() == Job.RUIN) return anchor.state() == AnchorState.RUINED;
             if (anchor.state() == AnchorState.RUINED || !directed.faction().equals(anchor.owner())) return false;
             // The leader belongs at the seat. If another anchor became the seat, they move there.
-            if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON) return seat(data, directed.faction()) == anchor;
+            if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON)
+                return seat(data, directed.faction()) == anchor && !raidingLeaders.contains(directed.faction());
             if (directed.job() != Job.RAID) return true;
             Anchor target = directed.target().map(data::anchorAt).orElse(null);
             return target != null && target.owner() != null && target.state() != AnchorState.RUINED
@@ -541,6 +555,14 @@ public final class Director {
             }
             if (start == null) return party;
             Optional<BlockPos> aim = Optional.of(target.pos());
+            // On an enemy's own seat, the faction's leader leads the party, leaving their seat for it.
+            if (leaderJoins(from, target)) {
+                Entity leader = spawnOne(roster, Job.GARRISON, Job.RAID, r -> r == Ranks.LEADER, from, from.owner(), aim, start);
+                if (leader != null) {
+                    party.add(leader);
+                    leaveSeat(from.owner(), leader);
+                }
+            }
             // Highest rank first, so the party's leader comes even if the rest don't fit.
             for (int rank : plan) {
                 BlockPos spot = party.isEmpty() ? start : findSpot(level, start, 0, 4, List.of(), 0, pos -> true, random);
@@ -548,6 +570,29 @@ public final class Director {
                 if (raider != null) party.add(raider);
             }
             return party;
+        }
+
+        /**
+         * Whether the faction's leader goes with a party from {@code from} at {@code target}: only at an enemy's seat, only
+         * if their own roster has a leader, and only if the leader is neither out raiding already nor waiting to come back.
+         */
+        boolean leaderJoins(Anchor from, Anchor target) {
+            String faction = from.owner();
+            if (faction == null || target.owner() == null || seat(data, target.owner()) != target) return false;
+            if (raidingLeaders.contains(faction) || !leaderMayReturn(faction)) return false;
+            Anchor seat = seat(data, faction);
+            return seat != null && Rosters.of(faction).ranks(Job.GARRISON, seat.tier()).contains(Ranks.LEADER);
+        }
+
+        /** The leader at home goes, since there is only one. */
+        void leaveSeat(String faction, Entity raider) {
+            raidingLeaders.add(faction);
+            for (Entity entity : level.getAllEntities()) {
+                if (entity == raider || !entity.hasData(ModAttachments.DIRECTED)) continue;
+                Directed directed = entity.getData(ModAttachments.DIRECTED);
+                if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON && faction.equals(directed.faction()))
+                    entity.discard();
+            }
         }
 
         /** A spot up to {@code reach} blocks from {@code target} on the side {@code from} lies. Null if none was found. */
@@ -567,9 +612,14 @@ public final class Director {
          */
         @Nullable
         Entity spawnOne(Roster roster, Job job, IntPredicate ranks, Anchor anchor, String faction, Optional<BlockPos> target, BlockPos spot) {
+            return spawnOne(roster, job == Job.REINFORCEMENT ? Job.GARRISON : job, job, ranks, anchor, faction, target, spot);
+        }
+
+        /** The same, picking from the roster for {@code pickFor}, as when the leader at home goes raiding. */
+        @Nullable
+        Entity spawnOne(Roster roster, Job pickFor, Job job, IntPredicate ranks, Anchor anchor, String faction, Optional<BlockPos> target, BlockPos spot) {
             if (left <= 0) return null;
             boolean peaceful = level.getDifficulty() == Difficulty.PEACEFUL;
-            Job pickFor = job == Job.REINFORCEMENT ? Job.GARRISON : job;
             Roster.Entry entry = roster.pick(pickFor, anchor.tier(),
                     candidate -> ranks.test(candidate.rank()) && (!peaceful || !isMonster(candidate.id())), random);
             if (entry == null) return null;

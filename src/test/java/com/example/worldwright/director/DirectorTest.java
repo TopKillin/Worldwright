@@ -52,6 +52,11 @@ class DirectorTest {
                 .sorted((a, b) -> b - a).toList();
     }
 
+    private static List<Integer> guardRanks(ServerLevel level, Anchor anchor) {
+        return tagged(level, anchor).stream().filter(Entity::isAlive).map(entity -> entity.getData(ModAttachments.DIRECTED))
+                .filter(directed -> directed.job() == Job.GARRISON).map(Directed::rank).toList();
+    }
+
     private static void useOrdinaryMobs() {
         Director.spawner = (level, id, position, yaw) -> {
             Entity entity = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse(id)).create(level);
@@ -79,7 +84,13 @@ class DirectorTest {
         });
         if (!on) return;
         for (int i = 0; i < 200; i++) {
-            if (TestWorld.call(server, () -> server.overworld().isPositionEntityTicking(center))) return;
+            if (TestWorld.call(server, () -> {
+                // All nine chunks, since spots to spawn on can fall in any of them.
+                for (int x = -1; x <= 1; x++)
+                    for (int z = -1; z <= 1; z++)
+                        if (!server.overworld().isPositionEntityTicking(center.offset(x * 16, 0, z * 16))) return false;
+                return true;
+            })) return;
             Thread.sleep(50);
         }
         fail("the chunks at " + center + " never started running");
@@ -262,8 +273,9 @@ class DirectorTest {
                 Anchor second = Conflicts.found(level, target.east(160), "Poor Outpost", raiders, AnchorTier.OUTPOST, true, Chronicle.COMMAND);
                 data.setStrength(second, 60);
                 try {
-                    assertEquals(5, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "power 100 pays for it");
-                    assertEquals(List.of(3, 2, 1, 1, 1), ranks(level, home), "led by a lieutenant");
+                    assertEquals(6, Director.pass(level, players, DirectorRules.DEFAULTS, 8), "power 100 pays for it");
+                    assertEquals(List.of(5, 3, 2, 1, 1, 1), ranks(level, home),
+                            "a lieutenant and soldiers, and the leader, since the village is the enemy's seat");
                 } finally {
                     Conflicts.remove(level, second, Chronicle.COMMAND);
                 }
@@ -279,6 +291,74 @@ class DirectorTest {
             }
         });
         keepLoaded(server, target.east(40), false);
+    }
+
+    @Test
+    void theLeaderJoinsOnlyARaidOnTheEnemysSeat(MinecraftServer server) throws InterruptedException {
+        BlockPos target = new BlockPos(-56000, 100, -56000);
+        BlockPos middle = target.east(40);
+        keepLoaded(server, middle, true);
+        TestWorld.run(server, () -> {
+            ServerLevel level = server.overworld();
+            useOrdinaryMobs();
+            FactionRegistry registry = FactionRegistry.get(server);
+            Faction raiders = Territories.createFaction(server, "dir_led", "Led", Chronicle.COMMAND);
+            Faction victims = Territories.createFaction(server, "dir_seat", "Seat", Chronicle.COMMAND);
+            registry.setEnemies(raiders, victims, true);
+            Rosters.override(raiders.id(), RANKED);
+            Rosters.override(victims.id(), Roster.EMPTY);
+            platform(level, middle, 28);
+            TerritoryData data = TerritoryData.get(level);
+            Anchor home = Conflicts.found(level, target.east(60), "Led Camp", raiders, AnchorTier.CAMP, true, Chronicle.COMMAND);
+            Anchor village = Conflicts.found(level, target, "Seat Village", victims, AnchorTier.VILLAGE, true, Chronicle.COMMAND);
+            Anchor outpost = Conflicts.found(level, target.east(25), "Seat Outpost", victims, AnchorTier.OUTPOST, true, Chronicle.COMMAND);
+            data.setStrength(home, 40);
+            data.setStrength(village, 80);
+            data.setStrength(outpost, 60);
+            try {
+                // The leader at home first: the camp is the raiders' seat.
+                List<ServerPlayer> players = List.of(playerAt(level, home.pos().south(30)));
+                assertEquals(1, Director.pass(level, players, DirectorRules.DEFAULTS, 1));
+                assertEquals(List.of(5), ranks(level, home));
+                Entity atHome = tagged(level, home).getFirst();
+
+                Object came = Director.spawnByHand(level, home, Job.RAID, middle);
+                assertInstanceOf(List.class, came, String.valueOf(came));
+                assertEquals(List.of(5, 2, 1, 1, 1, 1), ranks(level, home), "the nearer outpost isn't the seat: no leader on that raid");
+                assertTrue(atHome.isAlive(), "the leader stays home");
+                tagged(level, home).stream().filter(entity -> entity != atHome).forEach(Entity::discard);
+
+                Conflicts.remove(level, outpost, Chronicle.COMMAND);
+                outpost = null;
+                Director.spawnByHand(level, home, Job.RAID, middle);
+                assertFalse(atHome.isAlive(), "the leader left home");
+                List<Entity> party = tagged(level, home).stream().filter(Entity::isAlive).toList();
+                assertEquals(List.of(5, 3, 2, 1, 1, 1), ranks(level, home), "the leader leads the party on the enemy's seat");
+                for (Entity raider : party) assertEquals(Job.RAID, raider.getData(ModAttachments.DIRECTED).job());
+                Director.pass(level, players, DirectorRules.DEFAULTS, 1);
+                assertFalse(guardRanks(level, home).contains(Ranks.LEADER), "no second leader at home while they're out");
+
+                Entity leader = party.stream().filter(entity -> entity.getData(ModAttachments.DIRECTED).rank() == Ranks.LEADER).findFirst().orElseThrow();
+                leader.kill();
+                tagged(level, home).forEach(Entity::discard);
+                Director.spawnByHand(level, home, Job.RAID, middle);
+                assertEquals(List.of(3, 2, 1, 1, 1), ranks(level, home), "a killed leader joins no raid until they're back");
+                tagged(level, home).forEach(Entity::discard);
+                Director.pass(level, players, DirectorRules.DEFAULTS, 1);
+                assertFalse(guardRanks(level, home).contains(Ranks.LEADER), "nor are they back at home");
+            } finally {
+                tagged(level, home).forEach(Entity::discard);
+                Conflicts.remove(level, home, Chronicle.COMMAND);
+                Conflicts.remove(level, village, Chronicle.COMMAND);
+                if (outpost != null) Conflicts.remove(level, outpost, Chronicle.COMMAND);
+                Rosters.override(raiders.id(), null);
+                Rosters.override(victims.id(), null);
+                Territories.removeFaction(server, raiders);
+                Territories.removeFaction(server, victims);
+                Director.spawner = null;
+            }
+        });
+        keepLoaded(server, middle, false);
     }
 
     @Test
