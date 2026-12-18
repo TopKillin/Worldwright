@@ -100,8 +100,9 @@ public final class Conflicts {
     }
 
     /**
-     * Raises the anchor one tier, keeping its strength. A core is swapped for the new tier's core at once if its chunk
-     * is loaded, or else when it loads; until then the anchor is paper.
+     * Raises the anchor one tier, keeping its strength. A structure Worldwright built grows to the new tier's when its
+     * chunks are loaded; a player's core is swapped for the new tier's at once if its chunk is loaded, or else when it
+     * loads. Until then the anchor is paper.
      */
     public static void upgrade(ServerLevel level, Anchor anchor, String cause) throws ConflictException {
         notRuined(anchor);
@@ -110,7 +111,10 @@ public final class Conflicts {
         if (anchor.tier().ordinal() == tiers.length - 1) throw new ConflictException(anchor.name() + " is already a " + anchor.tier().displayName());
         TerritoryData data = TerritoryData.get(level);
         data.setTier(anchor, tiers[anchor.tier().ordinal() + 1]);
-        if (anchor.hasCore()) {
+        if (anchor.builtTier() != null) {
+            // A structure Worldwright built grows outward the next time its chunks are loaded.
+            data.setPaper(anchor, true);
+        } else if (anchor.hasCore()) {
             data.setPaper(anchor, true);
             AnchorCores.buildCore(level, anchor);
         }

@@ -16,7 +16,7 @@ public final class Anchor {
     public static final long NONE = -1;
 
     private final String id;
-    private final BlockPos pos;
+    private BlockPos pos;
     private String name;
     @Nullable
     private String owner;
@@ -34,6 +34,9 @@ public final class Anchor {
     private boolean paper;
     /** The game tick it reached full strength, or {@link #NONE} while below it. */
     private long fullSince = NONE;
+    /** The tier of the structure Worldwright built here, or null if it built none (a player's anchor, or not yet). */
+    @Nullable
+    private AnchorTier builtTier;
 
     public Anchor(String id, BlockPos pos, String name, @Nullable String owner, AnchorTier tier, float strength, boolean hasCore) {
         this.id = id;
@@ -60,6 +63,7 @@ public final class Anchor {
     public boolean hasCore() { return hasCore; }
     public boolean paper() { return paper; }
     public long fullSince() { return fullSince; }
+    @Nullable public AnchorTier builtTier() { return builtTier; }
 
     public void setName(String name) { this.name = name; }
     public void setOwner(@Nullable String owner) { this.owner = owner; }
@@ -70,6 +74,9 @@ public final class Anchor {
     public void setHasCore(boolean hasCore) { this.hasCore = hasCore; }
     public void setPaper(boolean paper) { this.paper = paper; }
     public void setFullSince(long tick) { this.fullSince = tick; }
+    public void setBuiltTier(@Nullable AnchorTier tier) { this.builtTier = tier; }
+    /** Only {@code TerritoryData.moveAnchor} may call this: it also keeps its index by position right. */
+    public void setPos(BlockPos pos) { this.pos = pos.immutable(); }
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
@@ -85,6 +92,7 @@ public final class Anchor {
         tag.putBoolean("core", hasCore);
         if (paper) tag.putBoolean("paper", true);
         if (fullSince != NONE) tag.putLong("full_since", fullSince);
+        if (builtTier != null) tag.putString("built", builtTier.id());
         return tag;
     }
 
@@ -102,6 +110,7 @@ public final class Anchor {
         anchor.cooldownUntil = tag.contains("cooldown_until") ? tag.getLong("cooldown_until") : NONE;
         anchor.paper = tag.getBoolean("paper");
         anchor.fullSince = tag.contains("full_since") ? tag.getLong("full_since") : NONE;
+        anchor.builtTier = tag.contains("built") ? AnchorTier.byId(tag.getString("built")) : null;
         return anchor;
     }
 }

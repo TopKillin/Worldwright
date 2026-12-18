@@ -177,6 +177,22 @@ public final class TerritoryData extends SavedData {
         setDirty();
     }
 
+    public void setBuiltTier(Anchor anchor, @Nullable AnchorTier tier) {
+        anchor.setBuiltTier(tier);
+        setDirty();
+    }
+
+    /** Moves an anchor to another block. False if another anchor stands there. */
+    public boolean moveAnchor(Anchor anchor, BlockPos pos) {
+        if (anchor.pos().equals(pos)) return true;
+        if (anchorsAt.containsKey(pos) || anchors.get(anchor.id()) != anchor) return false;
+        anchorsAt.remove(anchor.pos());
+        anchor.setPos(pos);
+        anchorsAt.put(anchor.pos(), anchor);
+        setDirty();
+        return true;
+    }
+
     public void setFullSince(Anchor anchor, long tick) {
         if (anchor.fullSince() == tick) return;
         anchor.setFullSince(tick);

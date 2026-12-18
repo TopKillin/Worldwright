@@ -40,4 +40,16 @@ class FactionSettingsTest {
         assertEquals(FactionSettings.DEFAULT, FactionSettings.parse("not json {", problems));
         assertEquals(1, problems.size());
     }
+
+    @Test
+    void structuresNameATemplatePerTier() {
+        List<String> problems = new ArrayList<>();
+        FactionSettings settings = FactionSettings.parse("""
+                {"structures": {"camp": "mypack:beast_camp", "palace": "mypack:x", "village": "Not An Id!"}}
+                """, problems);
+        assertEquals(java.util.Map.of(com.example.worldwright.anchor.AnchorTier.CAMP,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("mypack", "beast_camp")), settings.structures());
+        assertEquals(2, problems.size(), problems.toString());
+        assertTrue(FactionSettings.parse("{}", problems).structures().isEmpty());
+    }
 }

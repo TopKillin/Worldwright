@@ -132,7 +132,7 @@ public final class Expansion {
                     // A ruin needs rebuilding: its core is put right when its chunk loads, or the whole place is built
                     // there if it has no core left.
                     data.setPaper(ruin, true);
-                    if (ruin.hasCore()) AnchorCores.buildCore(level, ruin);
+                    if (ruin.hasCore() && ruin.builtTier() == null) AnchorCores.buildCore(level, ruin);
                     return new Outcome(faction, Kind.RECLAIM, ruin, rules.reclaimCost(), "reclaimed " + ruin.name());
                 } catch (Conflicts.ConflictException e) {
                     // Not a ruin after all; go on.

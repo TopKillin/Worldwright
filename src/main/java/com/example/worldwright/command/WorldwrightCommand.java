@@ -10,6 +10,7 @@ import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.territory.CellPos;
 import com.example.worldwright.territory.Territories;
+import com.example.worldwright.structure.Structures;
 import com.example.worldwright.territory.TerritoryData;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -161,7 +162,9 @@ public final class WorldwrightCommand {
                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                 .executes(WorldwrightCommand::renameAnchor)))
                 .then(Commands.literal("remove").requires(source -> source.hasPermission(2))
-                        .executes(WorldwrightCommand::removeAnchor));
+                        .executes(WorldwrightCommand::removeAnchor))
+                .then(Commands.literal("build").requires(source -> source.hasPermission(2))
+                        .executes(WorldwrightCommand::buildAnchor));
     }
 
     private static int listAnchors(CommandContext<CommandSourceStack> context) {
@@ -225,6 +228,26 @@ public final class WorldwrightCommand {
         Anchor anchor = nearest(source, data);
         Conflicts.remove(source.getLevel(), anchor, cause(source));
         source.sendSuccess(() -> Component.literal("Removed " + anchor.name()), true);
+        return 1;
+    }
+
+    /** Builds the nearest anchor's structure now: its first, the next tier's, or the missing blocks of the one it has. */
+    private static int buildAnchor(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerLevel level = source.getLevel();
+        TerritoryData data = TerritoryData.get(level);
+        Anchor anchor = nearest(source, data);
+        if (!Structures.ours(anchor)) throw fail(anchor.name() + " has a core a player placed, so Worldwright doesn't build there");
+        if (anchor.owner() == null) throw fail(anchor.name() + " is a ruin: a faction has to reclaim it first");
+        data.setPaper(anchor, true);
+        Structures.Result result = Structures.build(level, anchor);
+        switch (result) {
+            case BUILT -> source.sendSuccess(() -> Component.literal("Built " + anchor.name() + " at " + anchor.pos().toShortString()), true);
+            case NOT_LOADED -> throw fail("Not all of " + anchor.name() + "'s chunks are loaded. It's built when they are");
+            case NO_ROOM -> throw fail("No room for " + anchor.name() + " within " + Structures.MAX_SHIFT
+                    + " blocks: something a player built, water, or steep ground is in the way. It's tried again later");
+            case NOT_OURS -> throw fail(anchor.name() + " can't be built");
+        }
         return 1;
     }
 

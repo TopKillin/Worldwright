@@ -1,5 +1,6 @@
 package com.example.worldwright.expansion;
 
+import com.example.worldwright.anchor.AnchorTier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -14,7 +15,9 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One faction's settings file, config/worldwright/factions/&lt;faction&gt;.json: the biomes it likes and avoids, and its
@@ -25,17 +28,24 @@ import java.util.List;
  * @param expands false to keep the faction from founding, upgrading or reclaiming anchors by itself
  *                (for a faction that players run)
  * @param seat    false to found no seat for the faction
+ * @param structures for each tier the faction builds its own way, the structure template (from a data pack) to build
+ *                   instead of Worldwright's
  */
-public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat) {
+public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat,
+                              Map<AnchorTier, ResourceLocation> structures) {
     /** No biome in particular, steady, expanding and with a seat. For a faction without a file. */
-    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true, true);
+    public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true, true, Map.of());
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
-        this(likes, avoids, temper, true, true);
+        this(likes, avoids, temper, true, true, Map.of());
     }
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands) {
-        this(likes, avoids, temper, expands, true);
+        this(likes, avoids, temper, expands, true, Map.of());
+    }
+
+    public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat) {
+        this(likes, avoids, temper, expands, seat, Map.of());
     }
 
     public boolean likes(Holder<Biome> biome) { return matches(likes, biome); }
@@ -85,7 +95,32 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
         }
         boolean expands = flag(object, "expands", problems);
         boolean seat = flag(object, "seat", problems);
-        return new FactionSettings(likes, avoids, temper, expands, seat);
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures(object, problems));
+    }
+
+    /** "structures": {"camp": "mypack:beast_camp"}: a structure template per tier. */
+    private static Map<AnchorTier, ResourceLocation> structures(JsonObject object, List<String> problems) {
+        if (!object.has("structures")) return Map.of();
+        if (!(object.get("structures") instanceof JsonObject structures)) {
+            problems.add("\"structures\" needs to be an object, such as {\"camp\": \"mypack:beast_camp\"}");
+            return Map.of();
+        }
+        Map<AnchorTier, ResourceLocation> found = new EnumMap<>(AnchorTier.class);
+        for (Map.Entry<String, JsonElement> entry : structures.entrySet()) {
+            AnchorTier tier = AnchorTier.byId(entry.getKey());
+            if (tier == null) {
+                problems.add("structures: no tier called \"" + entry.getKey() + "\" (camp, outpost, village, fortress or capital)");
+                continue;
+            }
+            String id = entry.getValue().isJsonPrimitive() ? entry.getValue().getAsString() : "";
+            ResourceLocation location = ResourceLocation.tryParse(id);
+            if (id.isEmpty() || location == null) {
+                problems.add("structures." + entry.getKey() + ": \"" + id + "\" isn't a structure id");
+                continue;
+            }
+            found.put(tier, location);
+        }
+        return Map.copyOf(found);
     }
 
     /** A true-or-false key, true when it's missing or wrong. */

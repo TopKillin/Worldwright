@@ -35,7 +35,8 @@ public final class FactionSettingsFiles {
               },
               "temper": "aggressive",
               "expands": true,
-              "seat": true
+              "seat": true,
+              "structures": {"camp": "mypack:beast_camp"}
             }
 
             biomes.likes:  biome ids, or biome tags written with #. Land in these scores higher.
@@ -46,6 +47,13 @@ public final class FactionSettingsFiles {
                            by itself, for a faction that players run. True by default.
             seat:          false gives the faction no seat (its first village) when it is new.
                            True by default.
+            structures:    for any tier (camp, outpost, village, fortress, capital), a structure
+                           template from a data pack (data/<namespace>/structure/<path>.nbt, as
+                           saved with a structure block) to build instead of Worldwright's own.
+                           Put one of Worldwright's core blocks in it where the core goes; without
+                           one, the core goes in the middle of its bottom layer. The template is
+                           built whole, not on top of the tier below, and never over blocks that a
+                           player placed.
 
             A faction without a file likes no biome in particular and is steady.
             Reload with /ww roster reload.

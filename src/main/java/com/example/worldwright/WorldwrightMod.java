@@ -30,5 +30,6 @@ public class WorldwrightMod {
         ModBlocks.BLOCKS.register(modEventBus);
         ModBlocks.ITEMS.register(modEventBus);
         ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
+        com.example.worldwright.structure.SpareBuilt.TYPES.register(modEventBus);
     }
 }

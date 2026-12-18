@@ -191,7 +191,9 @@ public final class AnchorCores {
         ChunkPos chunkPos = chunk.getPos();
         for (Anchor anchor : TerritoryData.get(level).anchors()) {
             if (anchor.paper()) {
-                if (anchor.hasCore() && new ChunkPos(anchor.pos()).equals(chunkPos)) TO_BUILD.add(new Missing(level.dimension(), anchor.pos()));
+                // Worldwright's own structures are built by Structures; this is for players' cores.
+                if (anchor.hasCore() && anchor.builtTier() == null && new ChunkPos(anchor.pos()).equals(chunkPos))
+                    TO_BUILD.add(new Missing(level.dimension(), anchor.pos()));
                 continue;
             }
             if (!anchor.hasCore() || anchor.state() == AnchorState.RUINED || !new ChunkPos(anchor.pos()).equals(chunkPos)) continue;
@@ -239,7 +241,7 @@ public final class AnchorCores {
      * gone, it has none any more, and stays paper until its structure is built. Returns whether the core was put right.
      */
     public static boolean buildCore(ServerLevel level, Anchor anchor) {
-        if (!anchor.paper() || !anchor.hasCore() || !level.isLoaded(anchor.pos())) return false;
+        if (!anchor.paper() || !anchor.hasCore() || anchor.builtTier() != null || !level.isLoaded(anchor.pos())) return false;
         TerritoryData data = TerritoryData.get(level);
         Block block = level.getBlockState(anchor.pos()).getBlock();
         if (!(block instanceof AnchorCoreBlock) && !(block instanceof RuinedCoreBlock)) {
