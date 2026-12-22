@@ -10,14 +10,19 @@ import com.example.worldwright.expansion.FactionSettings;
 import com.example.worldwright.expansion.FactionSettingsFiles;
 import com.example.worldwright.expansion.Temper;
 import com.example.worldwright.faction.Faction;
+import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.territory.Territories;
 import com.example.worldwright.territory.TerritoryData;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -42,9 +47,15 @@ class StructuresTest {
 
     /** A faction, and flat grass around {@code center} far enough out for a capital moved as far as it may go. */
     private static void withLand(MinecraftServer server, String id, int x, int z, Work work) {
+        withLand(server, Level.OVERWORLD, GROUND, Blocks.DIRT, Blocks.GRASS_BLOCK, id, x, z, work);
+    }
+
+    private static void withLand(MinecraftServer server, ResourceKey<Level> dimension, int ground, Block under, Block top, String id,
+                                 int x, int z, Work work) {
         TestWorld.run(server, () -> {
-            ServerLevel level = server.overworld();
-            BlockPos center = new BlockPos(x, GROUND + 1, z);
+            ServerLevel level = server.getLevel(dimension);
+            assertNotNull(level);
+            BlockPos center = new BlockPos(x, ground + 1, z);
             int reach = Layouts.radius(AnchorTier.CAPITAL) + Structures.MAX_SHIFT + Structures.MARGIN + 8;
             for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
                 for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) level.getChunk(cx, cz);
@@ -52,9 +63,9 @@ class StructuresTest {
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             for (int dx = -reach; dx <= reach; dx++) {
                 for (int dz = -reach; dz <= reach; dz++) {
-                    level.setBlock(pos.set(x + dx, GROUND - 1, z + dz), Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    level.setBlock(pos.set(x + dx, GROUND, z + dz), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    for (int y = GROUND + 1; y < GROUND + 30; y++) level.setBlock(pos.set(x + dx, y, z + dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    level.setBlock(pos.set(x + dx, ground - 1, z + dz), under.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    level.setBlock(pos.set(x + dx, ground, z + dz), top.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    for (int y = ground + 1; y < ground + 30; y++) level.setBlock(pos.set(x + dx, y, z + dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
             }
             Faction faction = Territories.createFaction(server, id, id, Chronicle.COMMAND);
@@ -86,7 +97,7 @@ class StructuresTest {
             assertEquals(center, anchor.pos(), "flat and empty: it stays where it was meant to be");
             assertEquals(ModBlocks.CORES.get(AnchorTier.CAMP).get(), at(level, center, 0, 0, 0));
             assertEquals(Blocks.CAMPFIRE, at(level, center, 0, 0, 2));
-            Layouts.Style style = Layouts.Style.of(faction.color());
+            Layouts.Style style = Layouts.Style.of(faction.color(), Layouts.Materials.OVERWORLD);
             assertEquals(style.cloth().getBlock(), at(level, center, 5, 0, 0), "tents in the faction's color");
             assertEquals(Blocks.DIRT_PATH, at(level, center, 0, -1, 5));
             assertFalse(anchor.paper());
@@ -210,6 +221,80 @@ class StructuresTest {
             assertTrue(Ground.natural(level, center.below(), level.getBlockState(center.below())));
             assertFalse(Ground.natural(level, center, Blocks.OAK_PLANKS.defaultBlockState()));
             assertTrue(level.getBlockState(tree).is(BlockTags.LOGS));
+        });
+    }
+
+    @Test
+    void nothingBuiltInTheNetherBurns(MinecraftServer server) {
+        TestWorld.run(server, () -> {
+            ServerLevel nether = server.getLevel(Level.NETHER);
+            assertNotNull(nether);
+            for (int color : new int[]{0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF}) {
+                Layouts.Style style = Layouts.Style.of(color, Layouts.Materials.in(Level.NETHER));
+                assertNotEquals(Blocks.AIR, style.cloth().getBlock());
+                for (AnchorTier tier : AnchorTier.values()) {
+                    Layouts.layer(tier, style).blocks().forEach((pos, state) -> assertFalse(
+                            state.isFlammable(nether, BlockPos.ZERO, Direction.UP), tier.id() + " has " + state + " at " + pos.toShortString()));
+                }
+            }
+            assertTrue(Layouts.Materials.OVERWORLD.planks().isFlammable(nether, BlockPos.ZERO, Direction.UP), "the check can fail");
+        });
+    }
+
+    @Test
+    void everyDimensionsLayoutsHaveTheSameShape() {
+        for (AnchorTier tier : AnchorTier.values()) {
+            var overworld = Layouts.layer(tier, Layouts.Style.of(0xFF0000, Layouts.Materials.OVERWORLD));
+            for (Layouts.Materials materials : List.of(Layouts.Materials.NETHER, Layouts.Materials.END)) {
+                var other = Layouts.layer(tier, Layouts.Style.of(0xFF0000, materials));
+                assertEquals(overworld.blocks().keySet(), other.blocks().keySet());
+                assertEquals(overworld.rings(), other.rings());
+                other.blocks().forEach((pos, state) -> assertFalse(BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath().startsWith("oak_"),
+                        state.toString()));
+            }
+        }
+    }
+
+    @Test
+    void aNetherCampGrowsInNetherBlocksEvenAfterChangingHands(MinecraftServer server) {
+        withLand(server, Level.NETHER, 60, Blocks.NETHERRACK, Blocks.NETHERRACK, "build_nether", 55000, 41000, (level, faction, center) -> {
+            Anchor anchor = paper(level, faction, center, AnchorTier.CAMP);
+            assertEquals(Structures.Result.BUILT, Structures.build(level, anchor));
+            assertEquals(center, anchor.pos());
+            Layouts.Style before = Layouts.Style.of(faction.color(), Layouts.Materials.NETHER);
+            assertEquals(before.cloth().getBlock(), at(level, center, 5, 0, 0), "concrete tents in the faction's color");
+            assertEquals(Blocks.POLISHED_BLACKSTONE, at(level, center, 0, -1, 5));
+
+            // Another color, as after a capture, then all the way up.
+            int color = faction.color() == 0x3C44AA ? 0xB02E26 : 0x3C44AA;
+            Faction other = Territories.createFaction(server, "build_nether_2", "build_nether_2", Chronicle.COMMAND);
+            try {
+                FactionRegistry.get(server).setColor(other, color);
+                Conflicts.capture(level, anchor, other, Chronicle.COMMAND);
+                TerritoryData.get(level).setTier(anchor, AnchorTier.FORTRESS);
+                TerritoryData.get(level).setPaper(anchor, true);
+                assertEquals(Structures.Result.BUILT, Structures.build(level, anchor));
+                assertEquals(Layouts.Style.of(color, Layouts.Materials.NETHER).cloth().getBlock(), at(level, center, 5, 0, 0), "the tents change color");
+                assertEquals(Blocks.POLISHED_BLACKSTONE_BRICKS, at(level, center, 8, 0, 0), "the outpost's wall");
+                assertEquals(Blocks.LADDER, at(level, center, -6, 2, -6));
+                assertEquals(Blocks.CRIMSON_DOOR, at(level, center, 9, 0, 10), "a house's door");
+                assertEquals(Blocks.NETHER_BRICKS, at(level, center, 17, 0, 5), "the fortress's wall");
+            } finally {
+                Territories.removeFaction(server, other, Chronicle.COMMAND);
+            }
+        });
+    }
+
+    @Test
+    void anEndCapitalIsEndStoneBrickAndPurpur(MinecraftServer server) {
+        withLand(server, Level.END, 100, Blocks.END_STONE, Blocks.END_STONE, "build_end", 57000, 41000, (level, faction, center) -> {
+            Anchor anchor = paper(level, faction, center, AnchorTier.CAPITAL);
+            assertEquals(Structures.Result.BUILT, Structures.build(level, anchor));
+            assertEquals(Blocks.END_STONE_BRICKS, at(level, center, 22, 0, 5), "the outer wall");
+            assertEquals(Blocks.END_STONE_BRICKS, at(level, center, 4, 0, 0), "the keep");
+            assertEquals(Blocks.PURPUR_PILLAR, at(level, center, 13, 0, 5), "the village's wall");
+            assertEquals(Blocks.PURPUR_BLOCK, at(level, center, 0, -1, 22), "the path");
+            assertEquals(Blocks.END_STONE, at(level, center, 15, -1, 3), "the ground is still the End's");
         });
     }
 }

@@ -14,6 +14,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -43,7 +44,23 @@ public final class DirectorCommand {
                 .then(Commands.literal("status").executes(DirectorCommand::status))
                 .then(Commands.literal("pass").requires(source -> source.hasPermission(2)).executes(DirectorCommand::pass))
                 .then(Commands.literal("spawn").requires(source -> source.hasPermission(2))
-                        .then(Commands.argument("job", StringArgumentType.word()).suggests(JOBS).executes(DirectorCommand::spawn)));
+                        .then(Commands.argument("job", StringArgumentType.word()).suggests(JOBS).executes(DirectorCommand::spawn)))
+                .then(Commands.literal("traveler").requires(source -> source.hasPermission(2)).executes(DirectorCommand::traveler));
+    }
+
+    /** /ww director traveler: brings a traveler to you now. */
+    private static int traveler(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        net.minecraft.server.level.ServerPlayer player = source.getPlayerOrException();
+        var rules = com.example.worldwright.travel.Travelers.Rules.current();
+        if (!Director.canSpawn(rules.npc()))
+            throw new SimpleCommandExceptionType(Component.literal("No traveler: Mobwright has no NPC called " + rules.npc()
+                    + ". See config/worldwright/travelers/README.txt")).create();
+        var traveler = com.example.worldwright.travel.Travelers.summon(source.getLevel(), player, rules);
+        if (traveler == null) throw new SimpleCommandExceptionType(Component.literal("No traveler: nowhere near you to stand")).create();
+        source.sendSuccess(() -> Component.literal("A traveler is coming: ").append(traveler.getDisplayName())
+                .append(" at " + traveler.blockPosition().toShortString()), true);
+        return 1;
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> roster() {

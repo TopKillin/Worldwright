@@ -116,7 +116,9 @@ public final class Expansion {
     /** One faction's turn in this dimension: it does the first thing it can, or nothing. */
     public static Outcome turn(ServerLevel level, Faction faction, Land land) {
         ExpansionRules rules = ExpansionRules.current();
-        if (!FactionSettingsFiles.of(faction.id()).expands()) return Outcome.nothing(faction, "doesn't expand (its settings file)");
+        FactionSettings settings = FactionSettingsFiles.of(faction.id());
+        if (!settings.expands()) return Outcome.nothing(faction, "doesn't expand (its settings file)");
+        if (!settings.livesIn(level.dimension())) return Outcome.nothing(faction, "doesn't live in this dimension (its settings file)");
         Standing standing = standing(level, faction);
         if (standing.anchors().isEmpty()) return Outcome.nothing(faction, "holds no anchors here");
         if (standing.losing()) return Outcome.nothing(faction, "is losing a war");

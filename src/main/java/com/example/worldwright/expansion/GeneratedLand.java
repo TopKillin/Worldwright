@@ -8,7 +8,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.levelgen.RandomState;
+import com.example.worldwright.structure.Floors;
 
 /**
  * The real land of a world. Where chunks have been generated it reads them, and where they haven't it asks the
@@ -16,6 +18,10 @@ import net.minecraft.world.level.levelgen.RandomState;
  * <p>
  * Asking the generator is slow (a few milliseconds a column), so each column is asked about once and remembered.
  * Make a new one for each search: what it remembers isn't updated when the world changes.
+ * <p>
+ * Under a ceiling (the Nether) the surface is the floor nearest {@link Floors#PREFERRED} with room above it, and a
+ * column with no such floor counts as wet, so nothing settles there. So does a column with no ground at all (the End's
+ * void).
  */
 public final class GeneratedLand implements Land {
     /** In {@link #wet}: not looked at yet. */
@@ -24,6 +30,7 @@ public final class GeneratedLand implements Land {
     private final ServerLevel level;
     private final ChunkGenerator generator;
     private final RandomState random;
+    private final boolean ceiling;
     private final Long2IntOpenHashMap surfaces = new Long2IntOpenHashMap();
     private final Long2IntOpenHashMap wet = new Long2IntOpenHashMap();
     private final Long2ObjectOpenHashMap<Holder<Biome>> biomes = new Long2ObjectOpenHashMap<>();
@@ -32,6 +39,7 @@ public final class GeneratedLand implements Land {
         this.level = level;
         this.generator = level.getChunkSource().getGenerator();
         this.random = level.getChunkSource().randomState();
+        this.ceiling = Floors.hasCeiling(level);
         surfaces.defaultReturnValue(Integer.MIN_VALUE);
         wet.defaultReturnValue(UNKNOWN);
     }
@@ -72,11 +80,25 @@ public final class GeneratedLand implements Land {
         long key = key(x, z);
         int surface = surfaces.get(key);
         if (surface == Integer.MIN_VALUE) {
-            surface = loaded(x, z) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)
-                    : generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, random);
+            if (ceiling) {
+                int floor = loaded(x, z) ? Floors.floor(level, x, z, Floors.PREFERRED, Floors.HEADROOM) : bareFloor(x, z);
+                surface = floor == Floors.NONE ? level.getMinBuildHeight() : floor + 1;
+            } else {
+                surface = loaded(x, z) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)
+                        : generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, random);
+            }
             surfaces.put(key, surface);
         }
         return surface;
+    }
+
+    /** The floor in the generator's bare column, before caves are carved and features placed. */
+    private int bareFloor(int x, int z) {
+        NoiseColumn column = generator.getBaseColumn(x, z, level, random);
+        int min = level.getMinBuildHeight();
+        int max = Math.min(level.getMaxBuildHeight(), min + level.dimensionType().logicalHeight()) - 1;
+        return Floors.pick(y -> Floors.solid(column.getBlock(y)), y -> Floors.open(column.getBlock(y)), min, max,
+                generator.getSeaLevel(), Floors.PREFERRED, Floors.HEADROOM);
     }
 
     @Override
@@ -85,7 +107,11 @@ public final class GeneratedLand implements Land {
         int known = wet.get(key);
         if (known != UNKNOWN) return known == 1;
         boolean water;
-        if (loaded(x, z)) {
+        if (surface(x, z) <= level.getMinBuildHeight()) {
+            water = true; // nothing to stand on
+        } else if (ceiling) {
+            water = false; // a floor was only taken with open air over it, above the sea
+        } else if (loaded(x, z)) {
             int top = surface(x, z);
             water = !level.getFluidState(new BlockPos(x, top - 1, z)).isEmpty();
         } else {

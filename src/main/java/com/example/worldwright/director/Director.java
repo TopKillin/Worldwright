@@ -8,6 +8,7 @@ import com.example.worldwright.anchor.Sieges;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.link.MobwrightLink;
+import com.example.worldwright.structure.Floors;
 import com.example.worldwright.territory.Cell;
 import com.example.worldwright.territory.Simulation;
 import com.example.worldwright.territory.TerritoryData;
@@ -88,6 +89,17 @@ public final class Director {
 
     public static boolean canSpawn() {
         return spawner != null || MobwrightLink.isAvailable();
+    }
+
+    /** Whether the director can bring in this mob or NPC: Mobwright knows it (or a test stands in for Mobwright). */
+    public static boolean canSpawn(String id) {
+        return spawner != null || MobwrightLink.knows(id);
+    }
+
+    /** Brings in a Mobwright mob or NPC, untagged. Null if it can't. */
+    @Nullable
+    public static Entity spawnUntagged(ServerLevel level, String id, Vec3 position, float yaw) {
+        return spawner != null ? spawner.spawn(level, id, position, yaw) : MobwrightLink.spawn(level, id, position, yaw);
     }
 
     // ------------------------------------------------------------------ ticking
@@ -249,6 +261,7 @@ public final class Director {
             Anchor target = pass.raidTarget(anchor);
             if (target == null) return "No enemy core within " + (int) rules.raidRange() + " blocks of " + anchor.name();
             List<Entity> party = pass.sendParty(anchor, target, where, 0);
+            if (party.isEmpty() && pass.noRoom) return "No room for a raid party to stand within 5 blocks of you";
             return party.isEmpty() ? nothingFits(anchor, job) : party;
         }
         if (job == Job.REINFORCEMENT) {
@@ -266,7 +279,8 @@ public final class Director {
 
     private static String nothingFits(Anchor anchor, Job job) {
         String whose = job == Job.RUIN ? "the ruin roster" : anchor.owner() + "'s roster";
-        return "Nothing in " + whose + " does the job " + job.id() + " at a " + anchor.tier().id();
+        String tier = anchor.tier().id();
+        return "Nothing in " + whose + " does the job " + job.id() + " at " + ("aeiou".indexOf(tier.charAt(0)) >= 0 ? "an " : "a ") + tier;
     }
 
     // ------------------------------------------------------------------ one pass
@@ -291,6 +305,8 @@ public final class Director {
         final Set<String> done = new HashSet<>();
         int left;
         int spawned;
+        /** Set when the last party found nowhere to start. */
+        boolean noRoom;
 
         Pass(ServerLevel level, List<? extends ServerPlayer> players, DirectorRules rules, int left) {
             this.level = level;
@@ -553,7 +569,10 @@ public final class Director {
             } else {
                 start = findSpot(level, start, 1, 5, List.of(), 0, pos -> true, random);
             }
-            if (start == null) return party;
+            if (start == null) {
+                noRoom = true;
+                return party;
+            }
             Optional<BlockPos> aim = Optional.of(target.pos());
             // On an enemy's own seat, the faction's leader leads the party, leaving their seat for it.
             if (leaderJoins(from, target)) {
@@ -670,7 +689,12 @@ public final class Director {
         if (distance > HOME_STEP) {
             int x = Mth.floor(entity.getX() + dx / distance * HOME_STEP);
             int z = Mth.floor(entity.getZ() + dz / distance * HOME_STEP);
-            home = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            if (Floors.hasCeiling(level)) {
+                int floor = Floors.floor(level, x, z, entity.getBlockY() - 1, 2);
+                home = floor == Floors.NONE ? core : new BlockPos(x, floor + 1, z);
+            } else {
+                home = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            }
         }
         MobwrightLink.sendHome(entity, home);
     }
@@ -716,7 +740,7 @@ public final class Director {
      * in a few tries.
      */
     @Nullable
-    static BlockPos findSpot(ServerLevel level, BlockPos center, double minRadius, double maxRadius,
+    public static BlockPos findSpot(ServerLevel level, BlockPos center, double minRadius, double maxRadius,
                              List<? extends ServerPlayer> players, double playerDistance, Predicate<BlockPos> extra, RandomSource random) {
         for (int attempt = 0; attempt < 16; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2;

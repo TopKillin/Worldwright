@@ -25,7 +25,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 
 import java.util.List;
 import java.util.Locale;
@@ -82,7 +84,7 @@ final class ExpansionCommand {
         return done;
     }
 
-    /** The best places for the faction's seat in the Overworld, or, with "found", founds it there now. */
+    /** The best places for the faction's seat in its first dimension, or, with "found", founds it there now. */
     private static int seat(CommandContext<CommandSourceStack> context, boolean found) {
         CommandSourceStack source = context.getSource();
         String id = StringArgumentType.getString(context, "faction");
@@ -91,14 +93,19 @@ final class ExpansionCommand {
             source.sendFailure(Component.literal("No faction \"" + id + "\""));
             return 0;
         }
-        ServerLevel level = source.getServer().overworld();
+        ResourceKey<Level> dimension = FactionSettingsFiles.of(faction.id()).seatDimension();
+        ServerLevel level = source.getServer().getLevel(dimension);
+        if (level == null) {
+            source.sendFailure(Component.literal("There's no dimension " + dimension.location() + " for the seat of " + faction.name()));
+            return 0;
+        }
         if (found) {
             Anchor seat = Seats.found(level, faction, new GeneratedLand(level));
             if (seat == null) {
                 source.sendFailure(Component.literal("Found no place for the seat of " + faction.name()));
                 return 0;
             }
-            source.sendSuccess(() -> Component.literal("Founded ").append(goTo(seat.name(), seat.pos())), true);
+            source.sendSuccess(() -> Component.literal("Founded ").append(goTo(seat.name(), seat.pos(), dimension)), true);
             return 1;
         }
         List<Seats.Site> sites = Seats.rank(level, faction, new GeneratedLand(level), 5);
@@ -107,9 +114,9 @@ final class ExpansionCommand {
         Anchor current = seatId == null ? null : TerritoryData.get(level).anchor(seatId);
         source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(current != null ? ": seat is " + current.name()
                 + " at " + current.pos().toShortString() : seats.done(faction.id()) ? ": needs no seat" : ": no seat yet")), false);
-        source.sendSuccess(() -> Component.literal("  The best " + sites.size() + " place(s) for a seat in the Overworld:").withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("  The best " + sites.size() + " place(s) for a seat in " + dimension.location() + ":").withStyle(ChatFormatting.GRAY), false);
         for (Seats.Site site : sites) {
-            Component line = Component.literal("  ").append(goTo(site.pos().getX() + " " + site.pos().getY() + " " + site.pos().getZ(), site.pos()))
+            Component line = Component.literal("  ").append(goTo(site.pos().getX() + " " + site.pos().getY() + " " + site.pos().getZ(), site.pos(), dimension))
                     .append(Component.literal("  score " + String.format(Locale.ROOT, "%.0f", site.score()) + "  " + site.biome()
                             + (site.avoided() ? "  (avoided)" : "")).withStyle(ChatFormatting.GRAY));
             source.sendSuccess(() -> line, false);
@@ -117,11 +124,11 @@ final class ExpansionCommand {
         return sites.size();
     }
 
-    /** Text that suggests a /tp there when clicked. */
-    private static Component goTo(String text, BlockPos pos) {
+    /** Text that suggests a /tp there, across dimensions, when clicked. */
+    private static Component goTo(String text, BlockPos pos, ResourceKey<Level> dimension) {
         String where = pos.getX() + " " + pos.getY() + " " + pos.getZ();
         return Component.literal(text).withStyle(style -> style.withColor(ChatFormatting.AQUA)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/tp @s " + where))
+                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/execute in " + dimension.location() + " run tp @s " + where))
                 .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to go there"))));
     }
 
@@ -179,6 +186,11 @@ final class ExpansionCommand {
         source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(": the best " + sites.size() + " place(s) for a new camp ("
                 + settings.temper().id() + (settings.likes().isEmpty() ? "" : ", likes " + String.join(" ", settings.likes()))
                 + (settings.avoids().isEmpty() ? "" : ", avoids " + String.join(" ", settings.avoids())) + ")")), false);
+        if (!settings.livesIn(source.getLevel().dimension())) {
+            String home = String.join(", ", settings.home().stream().map(key -> key.location().toString()).toList());
+            source.sendSuccess(() -> Component.literal("  It doesn't live in this dimension, so it won't settle here by itself (it lives in "
+                    + home + ")").withStyle(ChatFormatting.GRAY), false);
+        }
         if (sites.isEmpty()) {
             source.sendSuccess(() -> Component.literal("  None: it needs an anchor, and dry, flat, unowned land next to its own, away from homes, spawn and other anchors")
                     .withStyle(ChatFormatting.GRAY), false);

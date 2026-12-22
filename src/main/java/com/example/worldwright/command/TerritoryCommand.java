@@ -1,5 +1,7 @@
 package com.example.worldwright.command;
 
+import com.example.worldwright.ModAttachments;
+import com.example.worldwright.anchor.Anchor;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.territory.BorderWatch;
@@ -8,6 +10,7 @@ import com.example.worldwright.territory.CellPos;
 import com.example.worldwright.territory.InfluencePass;
 import com.example.worldwright.territory.Simulation;
 import com.example.worldwright.territory.TerritoryData;
+import com.example.worldwright.travel.Rumours;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -26,8 +29,10 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** /ww here, /ww map and /ww sim. */
@@ -37,6 +42,8 @@ final class TerritoryCommand {
     private static final String SQUARE = "█";
     /** Your own cell: shaded, in the cell's color. As wide as {@link #SQUARE} in Minecraft's font, so rows stay lined up. */
     private static final String YOU = "▓";
+    /** A cell with an anchor a traveler told you about: in the cell's color, as wide as {@link #SQUARE}. */
+    private static final String HEARD = "▒";
 
     private static final SimpleCommandExceptionType NOT_HERE =
             new SimpleCommandExceptionType(Component.literal("Territory is off in this dimension (see worldwright-server.toml)"));
@@ -116,6 +123,16 @@ final class TerritoryCommand {
         int cx = CellPos.x(center), cz = CellPos.z(center);
         Set<Faction> shown = new LinkedHashSet<>();
         boolean anyContested = false;
+        // Anchors a traveler told this player about, by cell.
+        Map<Long, List<Anchor>> heard = new HashMap<>();
+        if (source.getEntity() instanceof ServerPlayer player) {
+            Rumours rumours = player.getData(ModAttachments.RUMOURS);
+            String dimension = level.dimension().location().toString();
+            for (Anchor anchor : data.anchors()) {
+                if (rumours.heardAt(dimension, anchor.id()) >= 0) heard.computeIfAbsent(data.cellOf(anchor.pos()), k -> new ArrayList<>()).add(anchor);
+            }
+        }
+        boolean anyHeard = false;
 
         source.sendSuccess(() -> Component.literal("Territory around you (north is up, hover a square for details):"), false);
         // North is -z, so rows go from small z to large z.
@@ -132,8 +149,15 @@ final class TerritoryCommand {
                         : Style.EMPTY.withColor(contested ? ChatFormatting.WHITE : ChatFormatting.DARK_GRAY);
                 MutableComponent hover = Component.literal("Cell " + CellPos.toString(pos) + (dx == 0 && dz == 0 ? " (you)" : "") + "\n")
                         .append(control(registry, cell));
+                List<Anchor> here = heard.getOrDefault(pos, List.of());
+                for (Anchor anchor : here) {
+                    Faction anchorOwner = anchor.owner() == null ? null : registry.get(anchor.owner());
+                    hover.append(Component.literal("\nHeard of: " + anchor.name() + ", " + (anchorOwner == null
+                            ? "ruins" : anchor.tier().displayName().toLowerCase(java.util.Locale.ROOT) + " of " + anchorOwner.name())));
+                }
+                anyHeard |= !here.isEmpty();
                 // You are the shaded square in the middle.
-                row.append(Component.literal(dx == 0 && dz == 0 ? YOU : SQUARE)
+                row.append(Component.literal(dx == 0 && dz == 0 ? YOU : here.isEmpty() ? SQUARE : HEARD)
                         .withStyle(style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover))));
             }
             source.sendSuccess(() -> row, false);
@@ -144,6 +168,7 @@ final class TerritoryCommand {
                 .append(faction.displayName());
         if (anyContested) legend.append(Component.literal("  " + SQUARE + " contested").withStyle(ChatFormatting.WHITE));
         legend.append(Component.literal("  " + SQUARE + " unclaimed").withStyle(ChatFormatting.DARK_GRAY));
+        if (anyHeard) legend.append(Component.literal("  " + HEARD + " an anchor you heard of").withStyle(ChatFormatting.GRAY));
         source.sendSuccess(() -> legend, false);
         return shown.size();
     }

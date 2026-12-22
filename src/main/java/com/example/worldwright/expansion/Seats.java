@@ -16,6 +16,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -29,11 +30,12 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Seats: where each faction starts. Every faction gets one village-tier paper anchor in the Overworld, its
- * headquarters, when the world is created or, for a faction added later, when the server first sees it. A faction that
+ * Seats: where each faction starts. Every faction gets one village-tier paper anchor in the first dimension it lives
+ * in (the Overworld unless its settings file says otherwise), its headquarters, when the world is created or, for a faction added later, when the server first sees it. A faction that
  * already holds land when seats come to its world needs none.
  * <p>
- * Places are looked for on rings around the world spawn, without generating land. Biome taste counts most; then
+ * Places are looked for on rings around the world spawn (scaled to the dimension, so an eighth of it in the Nether),
+ * without generating land. Biome taste counts most; then
  * flat ground, then being nearer the spawn. Seats keep {@code seat_distance} from each other.
  */
 @EventBusSubscriber(modid = WorldwrightMod.MODID)
@@ -72,11 +74,10 @@ public final class Seats {
         return seatAll(server, GeneratedLand::new, Integer.MAX_VALUE);
     }
 
-    /** The same, on the land {@code lands} gives for the Overworld, looking for at most {@code max} seats. */
+    /** The same, on the land {@code lands} gives for each dimension, looking for at most {@code max} seats. */
     static List<Anchor> seatAll(MinecraftServer server, Function<ServerLevel, Land> lands, int max) {
         ExpansionRules rules = ExpansionRules.current();
-        ServerLevel level = server.overworld();
-        if (!rules.enabled() || !rules.seats() || !Simulation.enabledIn(level)) return List.of();
+        if (!rules.enabled() || !rules.seats()) return List.of();
         SeatData seats = SeatData.get(server);
         FactionRegistry registry = FactionRegistry.get(server);
         if (!seats.started()) {
@@ -88,14 +89,18 @@ public final class Seats {
         }
         List<Anchor> founded = new ArrayList<>();
         int searches = 0;
-        long now = level.getGameTime();
+        long now = server.overworld().getGameTime();
         for (Faction faction : List.copyOf(registry.all())) {
             if (seats.done(faction.id())) continue;
+            FactionSettings settings = FactionSettingsFiles.of(faction.id());
             // Land gained some other way (a player's core, a command) is enough.
-            if (faction.isFallen() || Territories.anchorCount(server, faction) > 0 || !FactionSettingsFiles.of(faction.id()).seat()) {
+            if (faction.isFallen() || Territories.anchorCount(server, faction) > 0 || !settings.seat()) {
                 seats.setDone(faction.id(), "");
                 continue;
             }
+            // A dimension this server doesn't have (a mod taken out), or one with territory off, waits.
+            ServerLevel level = server.getLevel(settings.seatDimension());
+            if (level == null || !Simulation.enabledIn(level)) continue;
             long tried = seats.lastTry(faction.id());
             if (tried >= 0 && now - tried < rules.turnTicks()) continue;
             if (searches++ >= max) break;
@@ -149,7 +154,7 @@ public final class Seats {
         FactionSettings settings = FactionSettingsFiles.of(faction.id());
         TerritoryData data = TerritoryData.get(level);
         SeatData seats = SeatData.get(level.getServer());
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = center(level);
 
         List<BlockPos> anchors = new ArrayList<>(), otherSeats = new ArrayList<>();
         for (Anchor anchor : data.anchors()) {
@@ -159,6 +164,11 @@ public final class Seats {
         }
         List<BlockPos> homes = Homes.get(level.getServer()).in(level.dimension());
         double inner = Math.max(rules.spawnDistance(), 64), outer = Math.max(inner, rules.seatRange());
+        if (level.dimension() == Level.END) {
+            // Rings out among the outer islands, past the clear middle.
+            outer = Sites.END_CLEAR + outer;
+            inner = Sites.END_CLEAR + 64;
+        }
 
         // What each place could score at best, from its biome and distance, without reading its ground.
         List<Candidate> candidates = new ArrayList<>();
@@ -188,7 +198,8 @@ public final class Seats {
             BlockPos spot = Sites.spot(land, candidate.x(), candidate.z(), rules);
             if (spot == null) continue;
             if (near(anchors, spot, rules.anchorMinDistance()) || near(otherSeats, spot, rules.seatDistance())
-                    || near(homes, spot, rules.homeDistance()) || Sites.horizontal(spawn, spot) < rules.spawnDistance()) continue;
+                    || near(homes, spot, rules.homeDistance()) || Sites.horizontal(spawn, spot) < rules.spawnDistance()
+                    || Sites.keptClear(level, spot)) continue;
             Cell cell = data.cellAt(spot);
             if (cell != null && (cell.controller() != Cell.NOBODY || cell.contested())) continue;
 
@@ -200,6 +211,19 @@ public final class Seats {
             sites.sort(best);
         }
         return sites.size() > limit ? List.copyOf(sites.subList(0, limit)) : sites;
+    }
+
+    /**
+     * Where seats are looked for around: the world spawn, scaled to the dimension, so in the Nether it is under the
+     * Overworld's spawn as a portal would lead there. In the End, its middle.
+     */
+    public static BlockPos center(ServerLevel level) {
+        BlockPos spawn = level.getSharedSpawnPos();
+        // The End's islands lie in rings around its middle.
+        if (level.dimension() == Level.END) return new BlockPos(0, spawn.getY(), 0);
+        double scale = level.dimensionType().coordinateScale();
+        if (scale == 1) return spawn;
+        return new BlockPos((int) Math.floor(spawn.getX() / scale), spawn.getY(), (int) Math.floor(spawn.getZ() / scale));
     }
 
     /** A place to look at, and the most it could score. */

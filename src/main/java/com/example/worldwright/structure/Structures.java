@@ -19,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BannerBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlac
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -171,7 +173,7 @@ public final class Structures {
         Faction faction = FactionRegistry.get(level.getServer()).get(anchor.owner());
         if (faction == null) return Result.NOT_OURS;
         FactionSettings settings = FactionSettingsFiles.of(faction.id());
-        Design design = design(level, anchor.tier(), settings, Layouts.Style.of(faction.color()));
+        Design design = design(level, anchor.tier(), settings, Layouts.Style.of(faction.color(), Layouts.Materials.in(level.dimension())));
         boolean first = anchor.builtTier() == null;
         // A margin, because telling trees from placed logs looks at their leaves.
         if (!loaded(level, anchor.pos(), design.radius() + (first ? MAX_SHIFT : 0) + MARGIN)) return Result.NOT_LOADED;
@@ -267,10 +269,11 @@ public final class Structures {
         }
     }
 
-    /** Banners and wool count the same whatever their color, so a captured anchor's structure is still its own. */
+    /** Banners, wool and concrete count the same whatever their color, so a captured anchor's structure is still its own. */
     static Object kind(BlockState state) {
         if (state.getBlock() instanceof BannerBlock) return "banner";
         if (state.is(BlockTags.WOOL)) return "wool";
+        if (state.is(Tags.Blocks.CONCRETES)) return "concrete";
         return state.getBlock();
     }
 
@@ -291,7 +294,7 @@ public final class Structures {
                     if (Ground.natural(level, pos, state)) level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
                 BlockState top = surface(level, new BlockPos(cx, floor - 1, cz));
-                if (top == null) top = under != null ? under : Blocks.GRASS_BLOCK.defaultBlockState();
+                if (top == null) top = under != null ? under : bareGround(level);
                 for (int y = floor - 1; y >= floor - FILL_DEPTH; y--) {
                     pos.set(cx, y, cz);
                     BlockState state = level.getBlockState(pos);
@@ -314,6 +317,9 @@ public final class Structures {
         BlockPos.MutableBlockPos pos = from.mutable();
         for (int i = 0; i < 8; i++, pos.move(0, -1, 0)) {
             BlockState state = level.getBlockState(pos);
+            if (state.is(BlockTags.NYLIUM) || state.is(Blocks.NETHERRACK) || state.is(Blocks.SOUL_SAND) || state.is(Blocks.SOUL_SOIL)
+                    || state.is(Blocks.BASALT) || state.is(Blocks.BLACKSTONE) || state.is(Blocks.END_STONE))
+                return state.getBlock().defaultBlockState();
             if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.GRAVEL)) {
                 return state.is(Blocks.DIRT) || state.is(Blocks.COARSE_DIRT) || state.is(Blocks.ROOTED_DIRT)
                         ? Blocks.GRASS_BLOCK.defaultBlockState() : state.getBlock().defaultBlockState();
@@ -324,10 +330,21 @@ public final class Structures {
     }
 
     /** What goes under the top block: sandstone under sand, which would fall otherwise; dirt under the rest. */
+    /** The ground to lay where there's none to copy: the dimension's own. */
+    private static BlockState bareGround(ServerLevel level) {
+        if (level.dimension() == Level.NETHER) return Blocks.NETHERRACK.defaultBlockState();
+        if (level.dimension() == Level.END) return Blocks.END_STONE.defaultBlockState();
+        return Blocks.GRASS_BLOCK.defaultBlockState();
+    }
+
     private static BlockState fill(BlockState top) {
         if (top.is(Blocks.SAND)) return Blocks.SANDSTONE.defaultBlockState();
         if (top.is(Blocks.RED_SAND)) return Blocks.RED_SANDSTONE.defaultBlockState();
         if (top.is(Blocks.GRAVEL)) return Blocks.STONE.defaultBlockState();
+        if (top.is(BlockTags.NYLIUM)) return Blocks.NETHERRACK.defaultBlockState();
+        if (top.is(Blocks.SOUL_SAND)) return Blocks.SOUL_SOIL.defaultBlockState();
+        if (top.is(Blocks.NETHERRACK) || top.is(Blocks.SOUL_SOIL) || top.is(Blocks.BASALT) || top.is(Blocks.BLACKSTONE)
+                || top.is(Blocks.END_STONE)) return top;
         return Blocks.DIRT.defaultBlockState();
     }
 
@@ -387,7 +404,7 @@ public final class Structures {
         Ground.Column[] columns = new Ground.Column[side * side];
         for (int x = -reach; x <= reach; x++) {
             for (int z = -reach; z <= reach; z++) {
-                columns[(x + reach) * side + z + reach] = Ground.column(level, pos.getX() + x, pos.getZ() + z);
+                columns[(x + reach) * side + z + reach] = Ground.column(level, pos.getX() + x, pos.getZ() + z, pos.getY() - 1);
             }
         }
         List<int[]> shifts = new ArrayList<>();

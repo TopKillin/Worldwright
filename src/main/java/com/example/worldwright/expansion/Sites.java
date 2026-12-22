@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 
 import java.util.ArrayList;
@@ -109,7 +110,8 @@ public final class Sites {
             BlockPos middle = new BlockPos(x, 0, z);
             // A spot is at most 16 blocks from the middle, so these can be left out before reading any ground.
             if (near(all, middle, rules.anchorMinDistance() - STEP) || near(homes, middle, rules.homeDistance() - STEP)
-                    || horizontal(spawn, middle) < rules.spawnDistance() - STEP) continue;
+                    || horizontal(spawn, middle) < rules.spawnDistance() - STEP
+                    || level.dimension() == Level.END && Mth.length(x, z) < END_CLEAR - STEP) continue;
             float influence = cell == null ? 0 : cell.influence(faction.index());
             double base = REACH * Math.min(1, influence / threshold) + (nextToLand(data, cx, cz, faction.index()) ? NEXT_TO_LAND : 0);
             Holder<Biome> rough = land.roughBiome(x, z);
@@ -130,7 +132,7 @@ public final class Sites {
             BlockPos spot = spot(land, candidate.x(), candidate.z(), rules);
             if (spot == null) continue;
             if (near(all, spot, rules.anchorMinDistance()) || near(homes, spot, rules.homeDistance())
-                    || horizontal(spawn, spot) < rules.spawnDistance()) continue;
+                    || horizontal(spawn, spot) < rules.spawnDistance() || keptClear(level, spot)) continue;
             Holder<Biome> biome = land.biome(spot.getX(), spot.getZ());
             double score = candidate.base() + (settings.likes(biome) ? LIKED : 0) + temper(settings, enemies, spot)
                     - SLOPE * slope(land, spot.getX(), spot.getZ());
@@ -139,6 +141,14 @@ public final class Sites {
             sites.sort(best);
         }
         return sites.size() > limit ? List.copyOf(sites.subList(0, limit)) : sites;
+    }
+
+    /** In the End, how far from its centre nothing settles, so the dragon's island and fight are left alone. */
+    public static final double END_CLEAR = 1000;
+
+    /** Whether a place is kept clear of settling: the End's central island. */
+    public static boolean keptClear(ServerLevel level, BlockPos pos) {
+        return level.dimension() == Level.END && Mth.length(pos.getX(), pos.getZ()) < END_CLEAR;
     }
 
     /** A cell to look at: what it scores apart from its biome, temper and ground, and the most it could score. */

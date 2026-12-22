@@ -2,6 +2,7 @@ package com.example.worldwright.client;
 
 import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.network.CellsPayload;
+import com.example.worldwright.structure.Floors;
 import com.example.worldwright.territory.Borders;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -52,6 +53,8 @@ public final class ClientBorders {
 
         int blocks = cells.cellBlocks();
         double px = player.getX(), pz = player.getZ(), rangeSqr = RANGE * RANGE;
+        boolean ceiling = Floors.hasCeiling(level);
+        int feet = player.getBlockY();
         for (Borders.Edge edge : edges) {
             int minX = (cells.centerX() + edge.gx() - CellsPayload.REACH) * blocks;
             int minZ = (cells.centerZ() + edge.gz() - CellsPayload.REACH) * blocks;
@@ -75,7 +78,15 @@ public final class ClientBorders {
                 double x = alongX ? t : fixed, z = alongX ? fixed : t;
                 double dx = x - px, dz = z - pz;
                 if (dx * dx + dz * dz > rangeSqr) continue;
-                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z));
+                int y;
+                if (ceiling) {
+                    // Under a roof: on the floor nearest the player's feet.
+                    int floor = Floors.floor(level, (int) Math.floor(x), (int) Math.floor(z), feet - 1, 2);
+                    if (floor == Floors.NONE) continue;
+                    y = floor + 1;
+                } else {
+                    y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z));
+                }
                 if (y <= level.getMinBuildHeight()) continue; // chunk not loaded
                 level.addParticle(dust, x, y + 0.2, z, 0, 0, 0);
             }

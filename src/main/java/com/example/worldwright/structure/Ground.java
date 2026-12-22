@@ -41,11 +41,21 @@ public final class Ground {
                 || state.is(Blocks.BEE_NEST) || state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.MOSS_CARPET)
                 || state.is(Blocks.BIG_DRIPLEAF) || state.is(Blocks.BIG_DRIPLEAF_STEM) || state.is(Blocks.COCOA)
                 || state.is(Blocks.MANGROVE_ROOTS) || state.is(Blocks.MUDDY_MANGROVE_ROOTS) || state.is(Blocks.KELP)
-                || state.is(Blocks.KELP_PLANT) || state.is(Blocks.SEA_PICKLE) || state.is(Blocks.LILY_PAD);
+                || state.is(Blocks.KELP_PLANT) || state.is(Blocks.SEA_PICKLE) || state.is(Blocks.LILY_PAD)
+                // The Nether's and the End's own land.
+                || state.is(BlockTags.NYLIUM) || state.is(BlockTags.WART_BLOCKS) || state.is(Blocks.SOUL_SAND)
+                || state.is(Blocks.SOUL_SOIL) || state.is(Blocks.GLOWSTONE) || state.is(Blocks.SHROOMLIGHT)
+                || state.is(Blocks.BONE_BLOCK) || state.is(Blocks.ANCIENT_DEBRIS) || state.is(Blocks.NETHER_GOLD_ORE)
+                || state.is(Blocks.NETHER_QUARTZ_ORE) || state.is(Blocks.WEEPING_VINES) || state.is(Blocks.WEEPING_VINES_PLANT)
+                || state.is(Blocks.TWISTING_VINES) || state.is(Blocks.TWISTING_VINES_PLANT) || state.is(Blocks.CRIMSON_FUNGUS)
+                || state.is(Blocks.WARPED_FUNGUS) || state.is(Blocks.CRIMSON_ROOTS) || state.is(Blocks.WARPED_ROOTS)
+                || state.is(Blocks.NETHER_SPROUTS) || state.is(Blocks.END_STONE) || state.is(Blocks.CHORUS_PLANT)
+                || state.is(Blocks.CHORUS_FLOWER);
     }
 
     /**
-     * A log is part of a tree if leaves the world grew (not placed) are near the top of its trunk. Logs a player placed
+     * A log is part of a tree if leaves the world grew (not placed) are near the top of its trunk; a Nether stem if wart
+     * blocks or shroomlights are. Logs a player placed
      * have none, or only leaves a player placed.
      */
     static boolean treeLog(Level level, BlockPos pos) {
@@ -58,6 +68,7 @@ public final class Ground {
                     BlockState state = level.getBlockState(near.setWithOffset(top, dx, dy, dz));
                     if (state.is(BlockTags.LEAVES) && state.hasProperty(LeavesBlock.PERSISTENT) && !state.getValue(LeavesBlock.PERSISTENT))
                         return true;
+                    if (state.is(BlockTags.WART_BLOCKS) || state.is(Blocks.SHROOMLIGHT)) return true;
                 }
             }
         }
@@ -66,7 +77,8 @@ public final class Ground {
 
     /** Ground: natural, solid and not part of a tree or a plant. */
     static boolean ground(Level level, BlockPos pos, BlockState state) {
-        return !state.is(BlockTags.LOGS) && !state.is(BlockTags.LEAVES) && !state.canBeReplaced()
+        return !state.is(BlockTags.LOGS) && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.WART_BLOCKS)
+                && !state.is(Blocks.SHROOMLIGHT) && !state.canBeReplaced()
                 && state.getFluidState().isEmpty() && state.isCollisionShapeFullBlock(level, pos) && natural(level, pos, state);
     }
 
@@ -79,8 +91,19 @@ public final class Ground {
      */
     record Column(int ground, boolean water, boolean built) {}
 
-    static Column column(Level level, int x, int z) {
-        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+    /**
+     * The column at x, z. Under a ceiling, the one around the floor nearest {@code near}; with open sky, from the top.
+     */
+    static Column column(Level level, int x, int z, int near) {
+        int top;
+        if (Floors.hasCeiling(level)) {
+            int floor = Floors.floor(level, x, z, near, 2);
+            if (floor == Floors.NONE) return new Column(Integer.MIN_VALUE, false, false);
+            // From the air over it, so what stands on the floor is seen too.
+            top = floor + 2;
+        } else {
+            top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+        }
         boolean water = false, built = false;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x, top, z);
         for (int y = top; y > top - SCAN && y >= level.getMinBuildHeight(); y--) {

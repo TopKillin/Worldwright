@@ -72,6 +72,13 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue SEAT_DISTANCE;
     public static final ModConfigSpec.DoubleValue SEAT_RANGE;
     public static final ModConfigSpec.DoubleValue SEAT_STRENGTH;
+    public static final ModConfigSpec.BooleanValue TRAVELERS;
+    public static final ModConfigSpec.ConfigValue<String> TRAVELER_NPC;
+    public static final ModConfigSpec.DoubleValue TRAVELER_EVERY_DAYS;
+    public static final ModConfigSpec.DoubleValue TRAVELER_STAY_MINUTES;
+    public static final ModConfigSpec.IntValue TRAVELER_RUMOURS;
+    public static final ModConfigSpec.DoubleValue TRAVELER_RANGE;
+    public static final ModConfigSpec.DoubleValue TRAVELER_NEWS_DAYS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -256,7 +263,7 @@ public final class WorldwrightConfig {
                 .comment("A faction that lost an anchor within this many in-game days, or has one raided now, is losing a war and doesn't expand.")
                 .defineInRange("war_days", 3.0, 0, 100);
         SEATS = builder
-                .comment("Every faction gets a seat, a village in the Overworld, when the world is created or the faction is new.",
+                .comment("Every faction gets a seat, a village in the first dimension it lives in (the Overworld by default), when the world is created or the faction is new.",
                         "Factions that already hold land need none. Off by itself, or with expansion.")
                 .define("seats", true);
         SEAT_DISTANCE = builder
@@ -268,6 +275,31 @@ public final class WorldwrightConfig {
         SEAT_STRENGTH = builder
                 .comment("The strength a new seat starts with (a village's most is 80).")
                 .defineInRange("seat_strength", 40.0, 0, 100);
+        builder.pop();
+
+        builder.push("travelers");
+        TRAVELERS = builder
+                .comment("Now and then a traveler comes by a player and tells them rumours about anchors nearby.",
+                        "Needs Mobwright, for the traveler's look: see config/worldwright/travelers/README.txt.")
+                .define("enabled", true);
+        TRAVELER_NPC = builder
+                .comment("The Mobwright NPC that comes as a traveler. It should belong to no faction.")
+                .define("npc", "worldwright_traveler");
+        TRAVELER_EVERY_DAYS = builder
+                .comment("In-game days between travelers, for each player, give or take a quarter.")
+                .defineInRange("every_days", 3.0, 0.05, 100);
+        TRAVELER_STAY_MINUTES = builder
+                .comment("Minutes a traveler stays before it moves on.")
+                .defineInRange("stay_minutes", 10.0, 0.5, 600);
+        TRAVELER_RUMOURS = builder
+                .comment("Rumours a traveler tells each time a player talks to it.")
+                .defineInRange("rumours", 3, 1, 20);
+        TRAVELER_RANGE = builder
+                .comment("Travelers know about anchors this many blocks around the player.")
+                .defineInRange("range", 1536.0, 16, 100000);
+        TRAVELER_NEWS_DAYS = builder
+                .comment("Travelers tell what happened at an anchor for this many in-game days. Ruins older than that aren't news.")
+                .defineInRange("news_days", 10.0, 0, 1000);
         builder.pop();
 
         builder.push("display");

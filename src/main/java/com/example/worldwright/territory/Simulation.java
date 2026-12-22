@@ -4,6 +4,7 @@ import com.example.worldwright.WorldwrightConfig;
 import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.api.CellControlChangedEvent;
 import com.example.worldwright.chronicle.Chronicle;
+import com.example.worldwright.expansion.FactionSettingsFiles;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
@@ -50,8 +51,10 @@ public final class Simulation {
         paused = false;
     }
 
+    /** Territory is on in the dimensions the config lists, and in every dimension a faction lives in. */
     public static boolean enabledIn(ServerLevel level) {
         String id = level.dimension().location().toString();
+        if (FactionSettingsFiles.namedDimensions().contains(id)) return true;
         if (!WorldwrightConfig.SPEC.isLoaded()) return id.equals("minecraft:overworld");
         return WorldwrightConfig.DIMENSIONS.get().contains(id);
     }

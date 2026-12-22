@@ -12,6 +12,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 
 import java.util.ArrayList;
@@ -30,11 +31,16 @@ import java.util.Map;
  * @param seat    false to found no seat for the faction
  * @param structures for each tier the faction builds its own way, the structure template (from a data pack) to build
  *                   instead of Worldwright's
+ * @param dimensions the dimensions the faction lives in, its seat's first; empty for the Overworld only
  */
 public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat,
-                              Map<AnchorTier, ResourceLocation> structures) {
-    /** No biome in particular, steady, expanding and with a seat. For a faction without a file. */
+                              Map<AnchorTier, ResourceLocation> structures, List<ResourceKey<Level>> dimensions) {
+    /** No biome in particular, steady, expanding and with a seat, in the Overworld. For a faction without a file. */
     public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true, true, Map.of());
+
+    public FactionSettings {
+        dimensions = List.copyOf(dimensions);
+    }
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper) {
         this(likes, avoids, temper, true, true, Map.of());
@@ -46,6 +52,31 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat) {
         this(likes, avoids, temper, expands, seat, Map.of());
+    }
+
+    public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat,
+                           Map<AnchorTier, ResourceLocation> structures) {
+        this(likes, avoids, temper, expands, seat, structures, List.of());
+    }
+
+    /** The same settings, living in these dimensions. */
+    public FactionSettings withDimensions(List<ResourceKey<Level>> dimensions) {
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures, dimensions);
+    }
+
+    /** The dimensions the faction lives in, never empty: the Overworld when the file names none. */
+    public List<ResourceKey<Level>> home() {
+        return dimensions.isEmpty() ? List.of(Level.OVERWORLD) : dimensions;
+    }
+
+    /** Where the faction's seat goes: the first of its dimensions. */
+    public ResourceKey<Level> seatDimension() {
+        return home().get(0);
+    }
+
+    /** Whether the faction founds, upgrades and reclaims anchors in this dimension by itself. */
+    public boolean livesIn(ResourceKey<Level> dimension) {
+        return home().contains(dimension);
     }
 
     public boolean likes(Holder<Biome> biome) { return matches(likes, biome); }
@@ -95,7 +126,29 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
         }
         boolean expands = flag(object, "expands", problems);
         boolean seat = flag(object, "seat", problems);
-        return new FactionSettings(likes, avoids, temper, expands, seat, structures(object, problems));
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures(object, problems), dimensions(object, problems));
+    }
+
+    /** "dimensions": ["minecraft:the_nether"]: where the faction lives. Missing or empty: the Overworld. */
+    private static List<ResourceKey<Level>> dimensions(JsonObject object, List<String> problems) {
+        if (!object.has("dimensions")) return List.of();
+        if (!(object.get("dimensions") instanceof JsonArray array)) {
+            problems.add("\"dimensions\" needs to be a list, such as [\"minecraft:the_nether\"]");
+            return List.of();
+        }
+        List<ResourceKey<Level>> found = new ArrayList<>();
+        for (JsonElement element : array) {
+            String id = element.isJsonPrimitive() ? element.getAsString() : "";
+            ResourceLocation location = id.isEmpty() ? null : ResourceLocation.tryParse(id);
+            if (location == null) {
+                problems.add("dimensions: \"" + id + "\" isn't a dimension id");
+                continue;
+            }
+            ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, location);
+            if (!found.contains(key)) found.add(key);
+        }
+        if (found.isEmpty() && !array.isEmpty()) problems.add("dimensions: none usable, so the Overworld");
+        return found;
     }
 
     /** "structures": {"camp": "mypack:beast_camp"}: a structure template per tier. */
