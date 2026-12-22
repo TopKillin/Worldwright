@@ -109,9 +109,9 @@ public final class Structures {
         return anchor.paper() && anchor.owner() != null && anchor.state() != AnchorState.RUINED && ours(anchor);
     }
 
-    /** Worldwright built it, or will: it has no core a player placed. */
+    /** Worldwright built it, or will: it has no core a player placed, and doesn't stand beside an End city. */
     public static boolean ours(Anchor anchor) {
-        return anchor.builtTier() != null || !anchor.hasCore();
+        return !anchor.bare() && (anchor.builtTier() != null || !anchor.hasCore());
     }
 
     // ------------------------------------------------------------------ what

@@ -238,16 +238,18 @@ public final class AnchorCores {
     /**
      * Puts the core of a paper anchor right, if its chunk is loaded: a ruined core that a faction reclaimed, or the core
      * of an anchor that went up a tier, becomes the core of its tier, and the anchor is no longer paper. If its core is
-     * gone, it has none any more, and stays paper until its structure is built. Returns whether the core was put right.
+     * gone, it has none any more, and stays paper until its structure is built; but a bare anchor (beside an End city)
+     * gets a new core where it stands. Returns whether the core was put right.
      */
     public static boolean buildCore(ServerLevel level, Anchor anchor) {
         if (!anchor.paper() || !anchor.hasCore() || anchor.builtTier() != null || !level.isLoaded(anchor.pos())) return false;
         TerritoryData data = TerritoryData.get(level);
         Block block = level.getBlockState(anchor.pos()).getBlock();
-        if (!(block instanceof AnchorCoreBlock) && !(block instanceof RuinedCoreBlock)) {
+        if (!(block instanceof AnchorCoreBlock) && !(block instanceof RuinedCoreBlock) && !anchor.bare()) {
             data.setHasCore(anchor, false);
             return false;
         }
+        // A bare anchor's core is put in place the first time: there is nothing else to build.
         Block core = ModBlocks.CORES.get(anchor.tier()).get();
         if (block != core) level.setBlock(anchor.pos(), core.defaultBlockState(), Block.UPDATE_ALL);
         data.setPaper(anchor, false);

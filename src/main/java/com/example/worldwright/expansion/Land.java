@@ -2,6 +2,9 @@ package com.example.worldwright.expansion;
 
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+
+import javax.annotation.Nullable;
 
 /** What the ground is like at a spot, whether or not its chunks exist yet. Tests use their own. */
 public interface Land {
@@ -19,5 +22,15 @@ public interface Land {
      */
     default Holder<Biome> roughBiome(int x, int z) {
         return biome(x, z);
+    }
+
+    /**
+     * The nearest building the world made that a seat may stand beside (a structure in the
+     * {@code worldwright:faction_seats} tag, such as an End city), within {@code chunks} chunks of a spot: its bounds,
+     * or null if there is none.
+     */
+    @Nullable
+    default BoundingBox seatStructure(int x, int z, int chunks) {
+        return null;
     }
 }

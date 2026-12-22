@@ -146,17 +146,19 @@ class PortalFollowingTest {
             try {
                 DragonWait.pretendKilled(false);
                 assertTrue(DragonWait.waits(end));
-                assertTrue(Seats.seatAll(server, PortalFollowingTest::flat, Integer.MAX_VALUE).stream()
-                        .noneMatch(seat -> faction.id().equals(seat.owner())), "no seat while the dragon lives");
-                assertFalse(SeatData.get(server).done(faction.id()));
+                // The seat comes at once: out on the islands, where nobody gets before the dragon is dead.
+                List<Anchor> founded = Seats.seatAll(server, PortalFollowingTest::flat, Integer.MAX_VALUE);
+                assertTrue(founded.stream().anyMatch(seat -> faction.id().equals(seat.owner())), "a seat from the start");
+                Anchor seat = owned(end, faction).getFirst();
+                assertFalse(Sites.keptClear(end, seat.pos()), "out of the middle");
+                TerritoryData.get(end).setStrength(seat, AnchorTier.VILLAGE.maxStrength);
                 Expansion.Outcome waiting = Expansion.turn(end, faction, flat(end));
+                assertNull(waiting.kind());
                 assertTrue(waiting.note().contains("dragon"), waiting.note());
 
                 DragonWait.pretendKilled(true);
-                List<Anchor> founded = Seats.seatAll(server, PortalFollowingTest::flat, Integer.MAX_VALUE);
-                assertTrue(founded.stream().anyMatch(seat -> faction.id().equals(seat.owner())), "a seat once it is dead");
-                Anchor seat = owned(end, faction).getFirst();
-                assertFalse(Sites.keptClear(end, seat.pos()), "still out of the middle");
+                Expansion.Outcome after = Expansion.turn(end, faction, flat(end));
+                assertFalse(after.note().contains("dragon"), after.note());
             } finally {
                 DragonWait.pretendKilled(null);
                 for (Anchor anchor : owned(end, faction)) Conflicts.remove(end, anchor, Chronicle.COMMAND);

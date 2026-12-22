@@ -182,6 +182,11 @@ public final class TerritoryData extends SavedData {
         setDirty();
     }
 
+    public void setBare(Anchor anchor, boolean bare) {
+        anchor.setBare(bare);
+        setDirty();
+    }
+
     /** Moves an anchor to another block. False if another anchor stands there. */
     public boolean moveAnchor(Anchor anchor, BlockPos pos) {
         if (anchor.pos().equals(pos)) return true;

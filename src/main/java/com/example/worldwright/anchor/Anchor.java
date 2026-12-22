@@ -37,6 +37,11 @@ public final class Anchor {
     /** The tier of the structure Worldwright built here, or null if it built none (a player's anchor, or not yet). */
     @Nullable
     private AnchorTier builtTier;
+    /**
+     * It stands beside a building the world made (an End city): Worldwright places only its core, never a structure of
+     * its own.
+     */
+    private boolean bare;
 
     public Anchor(String id, BlockPos pos, String name, @Nullable String owner, AnchorTier tier, float strength, boolean hasCore) {
         this.id = id;
@@ -64,6 +69,7 @@ public final class Anchor {
     public boolean paper() { return paper; }
     public long fullSince() { return fullSince; }
     @Nullable public AnchorTier builtTier() { return builtTier; }
+    public boolean bare() { return bare; }
 
     public void setName(String name) { this.name = name; }
     public void setOwner(@Nullable String owner) { this.owner = owner; }
@@ -75,6 +81,7 @@ public final class Anchor {
     public void setPaper(boolean paper) { this.paper = paper; }
     public void setFullSince(long tick) { this.fullSince = tick; }
     public void setBuiltTier(@Nullable AnchorTier tier) { this.builtTier = tier; }
+    public void setBare(boolean bare) { this.bare = bare; }
     /** Only {@code TerritoryData.moveAnchor} may call this: it also keeps its index by position right. */
     public void setPos(BlockPos pos) { this.pos = pos.immutable(); }
 
@@ -93,6 +100,7 @@ public final class Anchor {
         if (paper) tag.putBoolean("paper", true);
         if (fullSince != NONE) tag.putLong("full_since", fullSince);
         if (builtTier != null) tag.putString("built", builtTier.id());
+        if (bare) tag.putBoolean("bare", true);
         return tag;
     }
 
@@ -111,6 +119,7 @@ public final class Anchor {
         anchor.paper = tag.getBoolean("paper");
         anchor.fullSince = tag.contains("full_since") ? tag.getLong("full_since") : NONE;
         anchor.builtTier = tag.contains("built") ? AnchorTier.byId(tag.getString("built")) : null;
+        anchor.bare = tag.getBoolean("bare");
         return anchor;
     }
 }

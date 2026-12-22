@@ -10,7 +10,22 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.levelgen.RandomState;
+import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.structure.Floors;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+
+import javax.annotation.Nullable;
+import java.util.Optional;
 
 /**
  * The real land of a world. Where chunks have been generated it reads them, and where they haven't it asks the
@@ -123,5 +138,50 @@ public final class GeneratedLand implements Land {
         }
         wet.put(key, water ? 1 : 0);
         return water;
+    }
+
+    /** The structures seats may stand beside. */
+    public static final TagKey<Structure> SEAT_STRUCTURES =
+            TagKey.create(Registries.STRUCTURE, ResourceLocation.fromNamespaceAndPath(WorldwrightMod.MODID, "faction_seats"));
+
+    /**
+     * Looks for the nearest structure in {@link #SEAT_STRUCTURES} within {@code chunks} chunks. Rather than load chunks
+     * as a locate command does, it works out where the structure's set would place one and lays the structure out
+     * there, as world generation will. Only structures placed by random spread (End cities, villages, bastions and most
+     * others) are found; in a set of several structures, the first in the tag is assumed.
+     */
+    @Override
+    @Nullable
+    public BoundingBox seatStructure(int x, int z, int chunks) {
+        Optional<HolderSet.Named<Structure>> tag = level.registryAccess().registryOrThrow(Registries.STRUCTURE).getTag(SEAT_STRUCTURES);
+        if (tag.isEmpty() || tag.get().size() == 0) return null;
+        ChunkGeneratorStructureState state = level.getChunkSource().getGeneratorState();
+        ChunkPos origin = new ChunkPos(new BlockPos(x, 0, z));
+        BoundingBox best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Holder<Structure> structure : tag.get()) {
+            for (Holder<StructureSet> set : state.possibleStructureSets()) {
+                if (set.value().structures().stream().noneMatch(entry -> entry.structure().equals(structure))) continue;
+                if (!(set.value().placement() instanceof RandomSpreadStructurePlacement placement)) continue;
+                int spacing = placement.spacing();
+                int regions = chunks / spacing + 1;
+                int rx = Math.floorDiv(origin.x, spacing), rz = Math.floorDiv(origin.z, spacing);
+                for (int dx = -regions; dx <= regions; dx++) {
+                    for (int dz = -regions; dz <= regions; dz++) {
+                        ChunkPos chunk = placement.getPotentialStructureChunk(state.getLevelSeed(), (rx + dx) * spacing, (rz + dz) * spacing);
+                        double distance = Math.hypot(chunk.x - origin.x, chunk.z - origin.z);
+                        if (distance > chunks || distance >= bestDistance) continue;
+                        if (!placement.isStructureChunk(state, chunk.x, chunk.z)) continue;
+                        StructureStart start = structure.value().generate(level.registryAccess(), generator, generator.getBiomeSource(),
+                                random, level.getStructureManager(), state.getLevelSeed(), chunk, 0, level,
+                                biome -> structure.value().biomes().contains(biome));
+                        if (!start.isValid()) continue;
+                        best = start.getBoundingBox();
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best;
     }
 }

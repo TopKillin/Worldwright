@@ -7,8 +7,9 @@ import net.minecraft.world.level.dimension.end.EndDragonFight;
 import javax.annotation.Nullable;
 
 /**
- * The End is left to the dragon until it has been killed once: factions found no seat there, take no expansion turns
- * there and the director sends no one. After that the End's centre is still kept clear ({@link Sites#keptClear}).
+ * The End is left to the dragon until it has been killed once: factions take no expansion turns there and the
+ * director sends no one. Their seats are founded from the start, beside End cities that nobody reaches before the
+ * dragon is dead anyway. The End's centre is always kept clear ({@link Sites#keptClear}).
  */
 public final class DragonWait {
     /** For tests: whether to treat the dragon as killed, or null to ask the End. */
