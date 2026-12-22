@@ -5,6 +5,7 @@ import com.example.worldwright.WorldwrightMod;
 import com.example.worldwright.anchor.Anchor;
 import com.example.worldwright.anchor.AnchorState;
 import com.example.worldwright.anchor.Sieges;
+import com.example.worldwright.expansion.DragonWait;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.link.MobwrightLink;
@@ -117,7 +118,8 @@ public final class Director {
         for (ServerLevel level : server.getAllLevels()) {
             if (!Simulation.enabledIn(level) || level.players().isEmpty()) continue;
             if (now % STEER_TICKS == 0) steer(level);
-            if (pass && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))
+            // Nobody comes to the End before its dragon is killed.
+            if (pass && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING) && !DragonWait.waits(level))
                 left -= pass(level, level.players(), rules, left);
         }
     }

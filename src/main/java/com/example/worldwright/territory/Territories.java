@@ -37,6 +37,7 @@ public final class Territories {
         for (ServerLevel level : server.getAllLevels()) ruined += TerritoryData.get(level).forgetFaction(faction.id(), faction.index());
         FactionRegistry.get(server).remove(faction.id());
         SeatData.get(server).forget(faction.id());
+        com.example.worldwright.expansion.FollowData.get(server).forget(faction.id());
         ServerLevel overworld = server.overworld();
         Chronicle.write(overworld, Chronicle.entry(overworld, Chronicle.FACTION_REMOVED).faction(faction.id())
                 .number("ruined", ruined).cause(cause));

@@ -32,9 +32,11 @@ import java.util.Map;
  * @param structures for each tier the faction builds its own way, the structure template (from a data pack) to build
  *                   instead of Worldwright's
  * @param dimensions the dimensions the faction lives in, its seat's first; empty for the Overworld only
+ * @param followsPortals true to follow players through portals from its land, founding a camp near where they come out
  */
 public record FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat,
-                              Map<AnchorTier, ResourceLocation> structures, List<ResourceKey<Level>> dimensions) {
+                              Map<AnchorTier, ResourceLocation> structures, List<ResourceKey<Level>> dimensions,
+                              boolean followsPortals) {
     /** No biome in particular, steady, expanding and with a seat, in the Overworld. For a faction without a file. */
     public static final FactionSettings DEFAULT = new FactionSettings(List.of(), List.of(), Temper.STEADY, true, true, Map.of());
 
@@ -56,12 +58,17 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
 
     public FactionSettings(List<String> likes, List<String> avoids, Temper temper, boolean expands, boolean seat,
                            Map<AnchorTier, ResourceLocation> structures) {
-        this(likes, avoids, temper, expands, seat, structures, List.of());
+        this(likes, avoids, temper, expands, seat, structures, List.of(), false);
     }
 
     /** The same settings, living in these dimensions. */
     public FactionSettings withDimensions(List<ResourceKey<Level>> dimensions) {
-        return new FactionSettings(likes, avoids, temper, expands, seat, structures, dimensions);
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures, dimensions, followsPortals);
+    }
+
+    /** The same settings, following players through portals or not. */
+    public FactionSettings withFollowsPortals(boolean follows) {
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures, dimensions, follows);
     }
 
     /** The dimensions the faction lives in, never empty: the Overworld when the file names none. */
@@ -126,7 +133,8 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
         }
         boolean expands = flag(object, "expands", problems);
         boolean seat = flag(object, "seat", problems);
-        return new FactionSettings(likes, avoids, temper, expands, seat, structures(object, problems), dimensions(object, problems));
+        boolean follows = flag(object, "follows_portals", false, problems);
+        return new FactionSettings(likes, avoids, temper, expands, seat, structures(object, problems), dimensions(object, problems), follows);
     }
 
     /** "dimensions": ["minecraft:the_nether"]: where the faction lives. Missing or empty: the Overworld. */
@@ -178,11 +186,16 @@ public record FactionSettings(List<String> likes, List<String> avoids, Temper te
 
     /** A true-or-false key, true when it's missing or wrong. */
     private static boolean flag(JsonObject object, String key, List<String> problems) {
-        if (!object.has(key)) return true;
+        return flag(object, key, true, problems);
+    }
+
+    /** A true-or-false key, {@code fallback} when it's missing or wrong. */
+    private static boolean flag(JsonObject object, String key, boolean fallback, List<String> problems) {
+        if (!object.has(key)) return fallback;
         JsonElement value = object.get(key);
         if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) return value.getAsBoolean();
         problems.add("\"" + key + "\" needs to be true or false");
-        return true;
+        return fallback;
     }
 
     private static List<String> biomes(JsonObject biomes, String key, List<String> problems) {

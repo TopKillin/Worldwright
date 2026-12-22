@@ -7,6 +7,9 @@ import com.example.worldwright.expansion.ExpansionData;
 import com.example.worldwright.expansion.ExpansionRules;
 import com.example.worldwright.expansion.FactionSettings;
 import com.example.worldwright.expansion.FactionSettingsFiles;
+import com.example.worldwright.expansion.PortalFollowing;
+import com.example.worldwright.expansion.FollowData;
+import com.example.worldwright.expansion.DragonWait;
 import com.example.worldwright.expansion.GeneratedLand;
 import com.example.worldwright.expansion.SeatData;
 import com.example.worldwright.expansion.Seats;
@@ -156,6 +159,12 @@ final class ExpansionCommand {
                     + (anchor.paper() ? ", paper" : "") + (anchor == standing.upgrade() ? "  <- next to go up a tier" : ""))
                     .withStyle(ChatFormatting.GRAY), false);
         }
+        FollowData.get(source.getServer()).of(faction.id()).forEach((dimension, lead) -> source.sendSuccess(() -> Component.literal(
+                "  Followed players into " + dimension.location() + " from " + lead.from().location()
+                        + (lead.pos() == null ? "" : ", its first camp to go near " + lead.pos().toShortString()))
+                .withStyle(ChatFormatting.GRAY), false));
+        if (DragonWait.waits(level)) source.sendSuccess(() -> Component.literal("  Waits here until the dragon is killed")
+                .withStyle(ChatFormatting.GRAY), false);
         long next = ExpansionData.get(level).nextTurn();
         String when = !rules.enabled() ? "Expansion is off in the config"
                 : next == ExpansionData.NONE ? "The first turn is being planned"
@@ -186,7 +195,7 @@ final class ExpansionCommand {
         source.sendSuccess(() -> faction.displayName().copy().append(Component.literal(": the best " + sites.size() + " place(s) for a new camp ("
                 + settings.temper().id() + (settings.likes().isEmpty() ? "" : ", likes " + String.join(" ", settings.likes()))
                 + (settings.avoids().isEmpty() ? "" : ", avoids " + String.join(" ", settings.avoids())) + ")")), false);
-        if (!settings.livesIn(source.getLevel().dimension())) {
+        if (!PortalFollowing.livesIn(source.getServer(), faction, source.getLevel().dimension())) {
             String home = String.join(", ", settings.home().stream().map(key -> key.location().toString()).toList());
             source.sendSuccess(() -> Component.literal("  It doesn't live in this dimension, so it won't settle here by itself (it lives in "
                     + home + ")").withStyle(ChatFormatting.GRAY), false);

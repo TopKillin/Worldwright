@@ -101,6 +101,8 @@ public final class Seats {
             // A dimension this server doesn't have (a mod taken out), or one with territory off, waits.
             ServerLevel level = server.getLevel(settings.seatDimension());
             if (level == null || !Simulation.enabledIn(level)) continue;
+            // The End waits for its dragon to be killed.
+            if (DragonWait.waits(level)) continue;
             long tried = seats.lastTry(faction.id());
             if (tried >= 0 && now - tried < rules.turnTicks()) continue;
             if (searches++ >= max) break;

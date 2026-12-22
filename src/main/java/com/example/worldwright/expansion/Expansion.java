@@ -118,9 +118,21 @@ public final class Expansion {
         ExpansionRules rules = ExpansionRules.current();
         FactionSettings settings = FactionSettingsFiles.of(faction.id());
         if (!settings.expands()) return Outcome.nothing(faction, "doesn't expand (its settings file)");
-        if (!settings.livesIn(level.dimension())) return Outcome.nothing(faction, "doesn't live in this dimension (its settings file)");
+        FollowData follows = FollowData.get(level.getServer());
+        FollowData.Lead lead = follows.lead(faction.id(), level.dimension());
+        if (!settings.livesIn(level.dimension()) && lead == null) return Outcome.nothing(faction, "doesn't live in this dimension (its settings file)");
+        if (DragonWait.waits(level)) return Outcome.nothing(faction, "waits for the dragon to be killed");
         Standing standing = standing(level, faction);
-        if (standing.anchors().isEmpty()) return Outcome.nothing(faction, "holds no anchors here");
+        if (standing.anchors().isEmpty()) {
+            // A faction that followed players here starts with a camp near where they came out, and leaves once it
+            // holds nothing here any more.
+            if (lead != null && lead.pos() != null && settings.followsPortals()) return PortalFollowing.foundCamp(level, faction, lead, land);
+            if (lead != null && !settings.livesIn(level.dimension())) {
+                follows.forget(faction.id(), level.dimension());
+                return Outcome.nothing(faction, "holds nothing here any more, so it stops following players here");
+            }
+            return Outcome.nothing(faction, "holds no anchors here");
+        }
         if (standing.losing()) return Outcome.nothing(faction, "is losing a war");
         TerritoryData data = TerritoryData.get(level);
 
@@ -242,7 +254,7 @@ public final class Expansion {
     }
 
     /** Takes {@code cost} strength from the anchors, from each in proportion to what it has above {@code keep}. */
-    static void pay(TerritoryData data, List<Anchor> anchors, float cost, float keep) {
+    public static void pay(TerritoryData data, List<Anchor> anchors, float cost, float keep) {
         float spare = 0;
         for (Anchor anchor : anchors) spare += Math.max(0, anchor.strength() - keep);
         if (spare <= 0 || cost <= 0) return;
@@ -254,7 +266,7 @@ public final class Expansion {
     }
 
     /** "Camp in the Cherry Grove", from "minecraft:cherry_grove". */
-    static String campName(String biome) {
+    public static String campName(String biome) {
         ResourceLocation id = ResourceLocation.tryParse(biome);
         String path = id == null ? "wilds" : id.getPath();
         return AnchorTier.CAMP.displayName() + " in the " + AnchorNames.titleCase(path.toLowerCase(Locale.ROOT));
