@@ -45,7 +45,8 @@ public final class FactionSettingsFiles {
               "expands": true,
               "seat": true,
               "structures": {"camp": "mypack:beast_camp"},
-              "dimensions": ["minecraft:overworld"]
+              "dimensions": ["minecraft:overworld"],
+              "follows_portals": false
             }
 
             biomes.likes:  biome ids, or biome tags written with #. Land in these scores higher.
@@ -69,6 +70,9 @@ public final class FactionSettingsFiles {
                            even if the server config's "dimensions" leaves it out. Players can
                            still place the faction's anchors anywhere territory is on.
                            The Overworld only by default.
+            follows_portals: true makes the faction follow players who go through a portal from its
+                           own land: it founds a camp near where they came out, and lives there too
+                           until it holds nothing there. False by default.
 
             A faction without a file likes no biome in particular and is steady.
             Reload with /ww roster reload.
