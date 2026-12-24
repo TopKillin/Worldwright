@@ -29,6 +29,9 @@ Worldwright's territory, anchors, conflict and expansion work on their own. Two 
 - **Expansion:** every few days each faction may reclaim a ruin, upgrade an anchor or found a new camp. Buildings appear
   when someone comes near, and never replace what a player built.
 - **The director:** sends guards, patrols and raiding parties for each faction, from its roster (needs Mobwright).
+- **Marches:** factions send groups across the world: raids, patrols, supplies and help (needs Mobwright). Each group has
+  its own members and keeps going when nobody is near. Come close and you meet them. Admins can follow them with
+  `/ww march list`.
 - **Travelers:** now and then an NPC comes by with rumours of far anchors (needs Mobwright).
 - **Dimensions:** a faction can live in the Nether or the End. End factions settle beside End cities.
 

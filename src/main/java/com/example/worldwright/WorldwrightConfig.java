@@ -80,6 +80,13 @@ public final class WorldwrightConfig {
     public static final ModConfigSpec.DoubleValue TRAVELER_RANGE;
     public static final ModConfigSpec.DoubleValue TRAVELER_NEWS_DAYS;
 
+    public static final ModConfigSpec.BooleanValue MARCHES;
+    public static final ModConfigSpec.DoubleValue MARCH_ORDERS_MINUTES;
+    public static final ModConfigSpec.IntValue MARCHES_PER_FACTION;
+    public static final ModConfigSpec.DoubleValue MARCH_RANGE;
+    public static final ModConfigSpec.DoubleValue MARCH_SPEED;
+    public static final ModConfigSpec.BooleanValue UNSEEN_CAPTURES;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("influence");
@@ -300,6 +307,30 @@ public final class WorldwrightConfig {
         TRAVELER_NEWS_DAYS = builder
                 .comment("Travelers tell what happened at an anchor for this many in-game days. Ruins older than that aren't news.")
                 .defineInRange("news_days", 10.0, 0, 1000);
+        builder.pop();
+
+        builder.push("marches");
+        MARCHES = builder
+                .comment("Factions send groups across the world: raids, patrols, supplies and help. They travel whether or",
+                        "not anyone is near, and stand in the world as mobs only near players. Needs Mobwright.",
+                        "When off, raiding parties appear near their target instead, as set under [director].")
+                .define("enabled", true);
+        MARCH_ORDERS_MINUTES = builder
+                .comment("Minutes between a faction's decisions to send a group.")
+                .defineInRange("orders_minutes", 10.0, 0.1, 1440);
+        MARCHES_PER_FACTION = builder
+                .comment("The most groups a faction has out at once, in each dimension.")
+                .defineInRange("max_per_faction", 3, 0, 50);
+        MARCH_RANGE = builder
+                .comment("The farthest a group is sent, in blocks.")
+                .defineInRange("range", 1024.0, 32, 100000);
+        MARCH_SPEED = builder
+                .comment("Blocks a second a group travels while nobody is near.")
+                .defineInRange("speed", 3.0, 0.1, 100);
+        UNSEEN_CAPTURES = builder
+                .comment("Raids that nobody sees can capture a weakened anchor. Never one a player placed, nor a faction's last.",
+                        "When off, they only take strength.")
+                .define("unseen_captures", true);
         builder.pop();
 
         builder.push("display");

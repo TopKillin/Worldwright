@@ -9,6 +9,8 @@ import com.example.worldwright.expansion.DragonWait;
 import com.example.worldwright.faction.Faction;
 import com.example.worldwright.faction.FactionRegistry;
 import com.example.worldwright.link.MobwrightLink;
+import com.example.worldwright.march.MarchData;
+import com.example.worldwright.march.MarchRules;
 import com.example.worldwright.structure.Floors;
 import com.example.worldwright.territory.Cell;
 import com.example.worldwright.territory.Simulation;
@@ -55,8 +57,9 @@ import java.util.function.Predicate;
  *     <li>anchors with a core keep their guards, bought with points ({@link Ranks}), and outposts and bigger their
  *     residents by day. The faction's leader (rank 5) lives at its seat;</li>
  *     <li>the faction that owns the player's cell sends patrols;</li>
- *     <li>anchors near an enemy core send a raiding party sized for it, now and then, as far as the faction's power
- *     allows;</li>
+ *     <li>with marches off, anchors near an enemy core send a raiding party sized for it, now and then, as far as the
+ *     faction's power allows. With them on, raids walk in as marches
+ *     ({@link com.example.worldwright.march.Marches}) and the director leaves them to it;</li>
  *     <li>a fortress or capital under siege calls in reinforcements once, paid by the faction's other anchors;</li>
  *     <li>ruined anchors gather ruin mobs, at night or when a player comes close.</li>
  * </ul>
@@ -115,6 +118,7 @@ public final class Director {
         boolean pass = now % rules.interval() == 0;
         if (now % STEER_TICKS != 0 && !pass) return;
         int left = rules.maxSpawnsPerPass();
+        if (MarchRules.current().enabled()) rules = rules.withoutRaids();
         for (ServerLevel level : server.getAllLevels()) {
             if (!Simulation.enabledIn(level) || level.players().isEmpty()) continue;
             if (now % STEER_TICKS == 0) steer(level);
@@ -138,6 +142,34 @@ public final class Director {
         Directed directed = event.getEntity().getData(ModAttachments.DIRECTED);
         if (directed.rank() == Ranks.LEADER && (directed.job() == Job.GARRISON || directed.job() == Job.RAID))
             LEADER_BACK.put(level.dimension().location() + "/" + directed.faction(), level.getGameTime() + DirectorRules.current().leaderReturnTicks());
+    }
+
+    /** A leader that died on a march nobody saw. */
+    public static void leaderDied(ServerLevel level, String faction) {
+        LEADER_BACK.put(level.dimension().location() + "/" + faction, level.getGameTime() + DirectorRules.current().leaderReturnTicks());
+    }
+
+    /** The anchor sent raiders: it waits before the next. */
+    public static void raidSent(ServerLevel level, Anchor anchor) {
+        NEXT_RAID.put(key(level, anchor), level.getGameTime() + DirectorRules.current().raidIntervalTicks());
+    }
+
+    /** Whether the faction has a leader at home who could go along on a march. */
+    public static boolean leaderAtHome(ServerLevel level, String faction) {
+        Pass pass = new Pass(level, List.of(), DirectorRules.current(), 0);
+        pass.survey(false);
+        Anchor seat = seat(pass.data, faction);
+        return seat != null && !pass.raidingLeaders.contains(faction) && pass.leaderMayReturn(faction)
+                && Rosters.of(faction).ranks(Job.GARRISON, seat.tier()).contains(Ranks.LEADER);
+    }
+
+    /** The leader leaves the seat for a march. */
+    public static void leaderLeaves(ServerLevel level, String faction) {
+        for (Entity entity : level.getAllEntities()) {
+            if (!entity.hasData(ModAttachments.DIRECTED)) continue;
+            Directed directed = entity.getData(ModAttachments.DIRECTED);
+            if (directed.rank() == Ranks.LEADER && directed.job() == Job.GARRISON && faction.equals(directed.faction())) entity.discard();
+        }
     }
 
     /**
@@ -202,7 +234,7 @@ public final class Director {
     }
 
     /** The ranks of the guards an anchor keeps, highest first, leaving out the leader. */
-    static List<Integer> guardPlan(Anchor anchor, Roster roster, DirectorRules rules) {
+    public static List<Integer> guardPlan(Anchor anchor, Roster roster, DirectorRules rules) {
         Set<Integer> ranks = new HashSet<>(roster.ranks(Job.GARRISON, anchor.tier()));
         ranks.remove(Ranks.LEADER);
         return Ranks.buy(rules.guardPoints(effectiveStrength(anchor), anchor.tier()), Ranks.maxRank(anchor.tier()),
@@ -342,6 +374,11 @@ public final class Director {
 
         /** Counts what is out. With {@code clean}, also removes what no longer belongs anywhere. */
         void survey(boolean clean) {
+            // Leaders on a march, whether or not anyone sees it, aren't at home.
+            for (String faction : MarchData.get(level).leadersAway()) {
+                leaders.add(faction);
+                raidingLeaders.add(faction);
+            }
             List<Entity> tagged = new ArrayList<>();
             // The dying still show for a moment; they don't count.
             for (Entity entity : level.getAllEntities()) if (entity.isAlive() && entity.hasData(ModAttachments.DIRECTED)) tagged.add(entity);
@@ -358,7 +395,7 @@ public final class Director {
                     continue;
                 }
                 boolean roams = directed.job() == Job.PATROL || directed.job() == Job.RAID || directed.job() == Job.REINFORCEMENT;
-                if (clean && roams && !playerNear(players, entity.position(), DirectorRules.FORGET_DISTANCE)) {
+                if (clean && roams && !directed.marching() && !playerNear(players, entity.position(), DirectorRules.FORGET_DISTANCE)) {
                     entity.discard();
                     continue;
                 }
@@ -368,6 +405,7 @@ public final class Director {
 
         /** Whether a tagged mob still has a place: its anchor stands, is still its faction's, and a raid's target is still an enemy's. */
         boolean belongs(Directed directed) {
+            if (directed.marching()) return MarchData.get(level).byTag(directed.march()) != null;
             Anchor anchor = data.anchor(directed.anchor());
             if (anchor == null) return false;
             if (directed.job() == Job.RUIN) return anchor.state() == AnchorState.RUINED;
@@ -670,7 +708,7 @@ public final class Director {
             if (!(entity instanceof Mob mob) || !entity.hasData(ModAttachments.DIRECTED)) continue;
             Directed directed = entity.getData(ModAttachments.DIRECTED);
             boolean walks = directed.job() == Job.RAID || directed.job() == Job.REINFORCEMENT;
-            if (!walks || directed.target().isEmpty() || mob.getTarget() != null) continue;
+            if (!walks || directed.marching() || directed.target().isEmpty() || mob.getTarget() != null) continue;
             walkTo(mob, directed.target().get());
             homeToward(level, mob, directed.target().get());
         }
@@ -683,7 +721,7 @@ public final class Director {
      * A Mobwright NPC keeps to its home, so one sent somewhere gets a home on the way: at most {@link #HOME_STEP} blocks
      * ahead toward the core, moved on as it walks, and the core itself once it's close. Ordinary mobs are left alone.
      */
-    static void homeToward(ServerLevel level, Entity entity, BlockPos core) {
+    public static void homeToward(ServerLevel level, Entity entity, BlockPos core) {
         double dx = core.getX() + 0.5 - entity.getX();
         double dz = core.getZ() + 0.5 - entity.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
@@ -717,7 +755,7 @@ public final class Director {
         return 0;
     }
 
-    static boolean isMonster(String id) {
+    public static boolean isMonster(String id) {
         EntityType<?> base = MobwrightLink.baseOf(id);
         return base != null && base.getCategory() == MobCategory.MONSTER;
     }
@@ -726,11 +764,11 @@ public final class Director {
         return level.dimension().location() + "/" + anchor.id();
     }
 
-    static double horizontal(BlockPos a, BlockPos b) {
+    public static double horizontal(BlockPos a, BlockPos b) {
         return Mth.length(a.getX() - b.getX(), a.getZ() - b.getZ());
     }
 
-    static boolean playerNear(List<? extends ServerPlayer> players, Vec3 position, double distance) {
+    public static boolean playerNear(List<? extends ServerPlayer> players, Vec3 position, double distance) {
         for (ServerPlayer player : players)
             if (!player.isSpectator() && player.position().distanceToSqr(position) < distance * distance) return true;
         return false;

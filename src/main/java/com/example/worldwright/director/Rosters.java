@@ -90,7 +90,7 @@ public final class Rosters {
     }
 
     /** For tests: use this roster for a faction (or for ruins, with "ruin"), or stop doing so with null. */
-    static void override(String faction, Roster roster) {
+    public static void override(String faction, Roster roster) {
         if (roster == null) OVERRIDES.remove(faction);
         else OVERRIDES.put(faction, roster);
     }

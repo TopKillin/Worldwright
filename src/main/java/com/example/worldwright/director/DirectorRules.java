@@ -44,6 +44,13 @@ public record DirectorRules(boolean enabled, boolean holdBackMonsters, int inter
                 Math.round(WorldwrightConfig.LEADER_RETURN_DAYS.get() * ConflictRules.DAY));
     }
 
+    /** The same without raiding parties of the director's own, for when marches bring the raids. */
+    public DirectorRules withoutRaids() {
+        return new DirectorRules(enabled, holdBackMonsters, interval, maxSpawnsPerPass, range, minPlayerDistance,
+                garrisonPerStrength, maxGarrison, patrolPerStrength, maxPatrol, false, raidRange, raidMinStrength,
+                raidPartyMax, raidIntervalTicks, ruinCount, leaderReturnTicks);
+    }
+
     /** An anchor's guard points at this much strength (already scaled by its state). See {@link Ranks}. */
     public int guardPoints(float strength, com.example.worldwright.anchor.AnchorTier tier) {
         return Ranks.guardPoints(strength, tier, garrisonPerStrength);

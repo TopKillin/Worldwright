@@ -46,7 +46,8 @@ public final class FactionSettingsFiles {
               "seat": true,
               "structures": {"camp": "mypack:beast_camp"},
               "dimensions": ["minecraft:overworld"],
-              "follows_portals": false
+              "follows_portals": false,
+              "marches": true
             }
 
             biomes.likes:  biome ids, or biome tags written with #. Land in these scores higher.
@@ -73,6 +74,8 @@ public final class FactionSettingsFiles {
             follows_portals: true makes the faction follow players who go through a portal from its
                            own land: it founds a camp near where they came out, and lives there too
                            until it holds nothing there. False by default.
+            marches:       false keeps the faction from sending out raids, patrols, supplies and help
+                           by itself. The same as "expands" by default.
 
             A faction without a file likes no biome in particular and is steady.
             Reload with /ww roster reload.

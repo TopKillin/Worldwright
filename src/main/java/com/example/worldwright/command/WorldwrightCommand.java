@@ -57,7 +57,8 @@ public final class WorldwrightCommand {
                 .then(TerritoryCommand.here()).then(TerritoryCommand.map()).then(TerritoryCommand.borders()).then(TerritoryCommand.sim())
                 .then(ConflictCommand.raid()).then(ConflictCommand.capture()).then(ConflictCommand.raze()).then(ConflictCommand.reclaim())
                 .then(ConflictCommand.history()).then(PledgeCommand.pledge())
-                .then(DirectorCommand.director()).then(DirectorCommand.roster()).then(ExpansionCommand.expand()));
+                .then(DirectorCommand.director()).then(DirectorCommand.roster()).then(ExpansionCommand.expand())
+                .then(MarchCommand.march()));
     }
 
     // ------------------------------------------------------------------ /ww faction
